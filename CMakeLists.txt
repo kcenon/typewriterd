@@ -50,11 +50,16 @@ target_link_libraries(typewriter_core PUBLIC
 add_library(typewriter_platform_macos STATIC
     src/platform/macos/macos_audio_backend.mm
     src/platform/macos/macos_audio_decoder.mm
+    src/platform/macos/macos_input_backend.mm
+    src/platform/macos/macos_power_monitor.mm
+    src/platform/macos/macos_keycode_map.cpp
 )
 
 set_source_files_properties(
     src/platform/macos/macos_audio_backend.mm
     src/platform/macos/macos_audio_decoder.mm
+    src/platform/macos/macos_input_backend.mm
+    src/platform/macos/macos_power_monitor.mm
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -139,6 +144,7 @@ add_executable(typewriter_tests
     tests/test_polyphonic_mixer.cpp
     tests/test_synth_and_wav.cpp
     tests/test_config.cpp
+    tests/test_macos_keycode_map.cpp
 )
 
 target_compile_definitions(typewriter_tests PRIVATE
@@ -146,7 +152,7 @@ target_compile_definitions(typewriter_tests PRIVATE
 )
 
 target_link_libraries(typewriter_tests PRIVATE
-    typewriter_core
+    typewriter_platform_macos
 )
 
 add_test(NAME typewriter_core_tests COMMAND typewriter_tests)
