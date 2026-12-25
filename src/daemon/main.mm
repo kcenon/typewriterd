@@ -163,20 +163,9 @@ std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
     const std::string& requested_pack,
     std::string& err) {
     const std::string& pack = requested_pack.empty() ? cfg.pack_name : requested_pack;
-    if (pack == "buckling-dsp") {
-        return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
-    }
-    if (pack == "typewriter" || pack == "typewriter-dsp") {
-        return typewriter::synthesize_builtin_typewriter_bank(typewriter::kCanonicalSampleRate);
-    }
-    if (pack == "topre") {
-        return typewriter::synthesize_builtin_topre_bank(typewriter::kCanonicalSampleRate);
-    }
-    if (pack == "linear") {
-        return typewriter::synthesize_builtin_linear_bank(typewriter::kCanonicalSampleRate);
-    }
-    if (pack == "mx-blue") {
-        return typewriter::synthesize_builtin_mx_blue_bank(typewriter::kCanonicalSampleRate);
+    if (auto builtin = typewriter::synthesize_builtin_pack_by_name(
+            pack, typewriter::kCanonicalSampleRate)) {
+        return builtin;
     }
 
     const std::filesystem::path packs_root =
@@ -880,8 +869,10 @@ private:
     }
 
     std::vector<std::string> collect_available_packs_locked() const {
-        std::vector<std::string> packs = {
-            "buckling", "buckling-dsp", "typewriter", "topre", "linear", "mx-blue"};
+        std::vector<std::string> packs = {"buckling"};
+        for (const auto& desc : typewriter::builtin_dsp_packs()) {
+            packs.emplace_back(desc.id);
+        }
         const std::filesystem::path packs_root =
             cfg_.packs_dir.empty() ? typewriter::default_packs_dir()
                                   : std::filesystem::path(cfg_.packs_dir);

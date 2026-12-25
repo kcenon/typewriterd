@@ -22,7 +22,7 @@ void print_help() {
               << "  resume               Resume typewriter audio output\n"
               << "  toggle               Toggle paused/active state\n"
               << "  volume <0-100>       Set master volume percentage\n"
-              << "  pack <name>          Switch pack (buckling, buckling-dsp, typewriter, topre, linear, mx-blue, or custom)\n"
+              << "  pack <name>          Switch pack (use 'packs' to list all built-in and custom packs)\n"
               << "  packs                List available built-in and custom packs\n"
               << "  stats [--reset]      Show or reset in-memory session typing stats\n"
               << "  set <key> <value>    Update config field live and save to config.json\n"

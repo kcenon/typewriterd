@@ -5,6 +5,7 @@
 #include "platform/macos/macos_keycode_map.hpp"
 #include "platform/macos/macos_l10n.hpp"
 #include "platform/macos/macos_preferences_window.hpp"
+#include "typewriter/audio/typewriter_synth.hpp"
 #include "typewriter/core/hotkey.hpp"
 
 #include <algorithm>
@@ -52,6 +53,19 @@ NSString* display_for_hotkey_string(const std::string& raw) {
         return @"None";
     }
     return [NSString stringWithUTF8String:typewriter::format_hotkey_display(spec).c_str()];
+}
+
+NSString* display_title_for_pack(const std::string& pack) {
+    if (pack == "buckling") {
+        return @"Buckling Spring (IBM Model M)";
+    }
+    for (const auto& desc : typewriter::builtin_dsp_packs()) {
+        if (desc.id == pack) {
+            const std::string label(desc.display_name);
+            return [NSString stringWithUTF8String:label.c_str()];
+        }
+    }
+    return [NSString stringWithUTF8String:pack.c_str()];
 }
 
 }  // namespace
@@ -523,8 +537,10 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
             *outVal = val;
         };
 
-        std::vector<std::string> packs = {
-            "buckling", "buckling-dsp", "typewriter", "topre", "linear", "mx-blue"};
+        std::vector<std::string> packs = {"buckling"};
+        for (const auto& desc : typewriter::builtin_dsp_packs()) {
+            packs.emplace_back(desc.id);
+        }
         for (const auto& p : snapshot.available_packs) {
             if (std::find(packs.begin(), packs.end(), p) == packs.end()) {
                 packs.push_back(p);
@@ -544,14 +560,7 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         NSInteger selectedIdx = 0;
         for (size_t i = 0; i < packs.size(); ++i) {
             const std::string& p = packs[i];
-            NSString* title = [NSString stringWithUTF8String:p.c_str()];
-            if (p == "buckling") title = @"Buckling Spring (IBM Model M)";
-            else if (p == "buckling-dsp") title = @"Buckling Spring (Built-in DSP)";
-            else if (p == "typewriter") title = @"Typewriter (Built-in DSP)";
-            else if (p == "topre") title = @"Topre Electro-Capacitive (DSP)";
-            else if (p == "linear") title = @"Creamy Linear (DSP)";
-            else if (p == "mx-blue") title = @"MX Blue Clicky (DSP)";
-            [packPop addItemWithTitle:title];
+            [packPop addItemWithTitle:display_title_for_pack(p)];
             packPop.lastItem.representedObject = [NSString stringWithUTF8String:p.c_str()];
             if (p == snapshot.cfg.pack_name) {
                 selectedIdx = static_cast<NSInteger>(i);
