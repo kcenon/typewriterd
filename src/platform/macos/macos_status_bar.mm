@@ -85,6 +85,7 @@ struct MacOSStatusBar::Impl {
 - (void)handleToggleMicMute:(id)sender;
 - (void)handleToggleHotkey:(id)sender;
 - (void)handleToggleLowCut:(id)sender;
+- (void)handleToggleMediaBoost:(id)sender;
 - (void)handleToggleLoginItem:(id)sender;
 - (void)handleOpenPermissions:(id)sender;
 - (void)handleOpenPreferences:(id)sender;
@@ -263,6 +264,14 @@ NSString* state_label_for_snapshot(const typewriter::macos::StatusBarSnapshot& s
     }
 }
 
+- (void)handleToggleMediaBoost:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_media_boost) {
+        impl->actions.toggle_media_boost();
+    }
+}
+
 - (void)handleOpenPermissions:(id)sender {
     (void)sender;
     NSURL* url = [NSURL URLWithString:
@@ -367,6 +376,20 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
                                              keyEquivalent:@""];
     header.enabled = NO;
     [menu addItem:header];
+
+    if (snap.audio_hogged) {
+        NSMenuItem* hog_row = [[NSMenuItem alloc] initWithTitle:l10n("menu.audio_hogged")
+                                                         action:nil
+                                                  keyEquivalent:@""];
+        hog_row.enabled = NO;
+        [menu addItem:hog_row];
+    } else if (snap.media_active && snap.media_boost_enabled && snap.media_boost_db > 0.05f) {
+        NSMenuItem* media_row = [[NSMenuItem alloc] initWithTitle:l10n("menu.media_playing")
+                                                           action:nil
+                                                    keyEquivalent:@""];
+        media_row.enabled = NO;
+        [menu addItem:media_row];
+    }
 
     if (snap.show_session_stats && snap.session_stats.total_keystrokes > 0) {
         NSMenuItem* stats_row = [[NSMenuItem alloc]
@@ -487,6 +510,16 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     lc_item.target = menu_delegate;
     lc_item.state = snap.low_cut_enabled ? NSControlStateValueOn : NSControlStateValueOff;
     [smart_menu addItem:lc_item];
+
+    NSString* mb_title = [NSString stringWithFormat:@"%@ (+%d dB)",
+                                                    l10n("menu.media_boost"),
+                                                    static_cast<int>(std::lround(snap.media_boost_db))];
+    NSMenuItem* mb_item = [[NSMenuItem alloc] initWithTitle:mb_title
+                                                     action:@selector(handleToggleMediaBoost:)
+                                              keyEquivalent:@""];
+    mb_item.target = menu_delegate;
+    mb_item.state = snap.media_boost_enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [smart_menu addItem:mb_item];
 
     if (!snap.device_name.empty()) {
         NSMenuItem* dev_info = [[NSMenuItem alloc]

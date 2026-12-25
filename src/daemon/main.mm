@@ -465,8 +465,9 @@ public:
             const std::string name = info.name;
             const std::string uid = info.uid;
             const bool is_spk = info.is_builtin_speaker;
+            const bool hogged = info.hogged;
             dispatch_async(dispatch_get_main_queue(), ^{
-                self->handle_device_changed(name, uid, is_spk);
+                self->handle_device_changed(name, uid, is_spk, hogged);
             });
         };
 
@@ -479,6 +480,7 @@ public:
             current_device_name_ = dev.name;
             current_device_uid_ = dev.uid;
             audio_is_builtin_speaker_ = dev.is_builtin_speaker;
+            audio_hogged_ = dev.hogged;
             if (cfg_.remember_device_profiles && !current_device_uid_.empty()) {
                 if (const auto it = cfg_.device_profiles.find(current_device_uid_);
                     it != cfg_.device_profiles.end()) {
@@ -536,13 +538,20 @@ public:
                     dispatch_async(dispatch_get_main_queue(), ^{
                         handle_mic_changed(mic_active);
                     });
+                },
+                [this](bool media_active) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        handle_media_changed(media_active);
+                    });
                 });
             active_app_ = context_.active_bundle_id();
             mic_active_ = context_.is_mic_active();
+            media_active_ = context_.is_media_active();
         }
 
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            update_mixer_media_boost_locked();
             recompute_context_and_mute_locked();
         }
 
@@ -623,6 +632,15 @@ public:
                 cfg_.low_cut_enabled = !cfg_.low_cut_enabled;
                 mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
                 sync_current_device_profile_locked();
+                persist_config_locked();
+            }
+            status_bar_.refresh();
+        };
+        actions.toggle_media_boost = [this]() {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                cfg_.media_boost_enabled = !cfg_.media_boost_enabled;
+                update_mixer_media_boost_locked();
                 persist_config_locked();
             }
             status_bar_.refresh();
@@ -753,7 +771,8 @@ private:
 
     void handle_device_changed(const std::string& dev_name,
                                const std::string& dev_uid,
-                               bool is_builtin_speaker) {
+                               bool is_builtin_speaker,
+                               bool hogged) {
         if (shutdown_requested_.load(std::memory_order_acquire)) {
             return;
         }
@@ -767,6 +786,7 @@ private:
             current_device_name_ = dev_name;
             current_device_uid_ = dev_uid;
             audio_is_builtin_speaker_ = is_builtin_speaker;
+            audio_hogged_ = hogged;
 
             if (cfg_.remember_device_profiles && !dev_uid.empty()) {
                 if (const auto it = cfg_.device_profiles.find(dev_uid);
@@ -829,6 +849,32 @@ private:
             std::lock_guard<std::mutex> lock(state_mutex_);
             mic_active_ = mic_active;
             recompute_context_and_mute_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    void update_mixer_media_boost_locked() {
+        const bool boost_now =
+            media_active_ && cfg_.media_boost_enabled && (cfg_.media_boost_db > 0.05f);
+        if (boost_now) {
+            const float mult = std::pow(10.0f, cfg_.media_boost_db / 20.0f);
+            const float presence = std::clamp(cfg_.media_boost_db / 22.0f, 0.0f, 0.70f);
+            mixer_.set_media_boost_gain(mult);
+            mixer_.set_presence_boost(presence);
+        } else {
+            mixer_.set_media_boost_gain(1.0f);
+            mixer_.set_presence_boost(0.0f);
+        }
+    }
+
+    void handle_media_changed(bool media_active) {
+        if (shutdown_requested_.load(std::memory_order_acquire)) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            media_active_ = media_active;
+            update_mixer_media_boost_locked();
         }
         status_bar_.refresh();
     }
@@ -943,6 +989,7 @@ private:
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
             mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+            update_mixer_media_boost_locked();
             sync_current_device_profile_locked();
             audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
             audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
@@ -980,6 +1027,10 @@ private:
         snap.toggle_hotkey_enabled = cfg_.toggle_hotkey_enabled;
         snap.toggle_hotkey = cfg_.toggle_hotkey;
         snap.low_cut_enabled = cfg_.low_cut_enabled;
+        snap.media_active = media_active_;
+        snap.media_boost_enabled = cfg_.media_boost_enabled;
+        snap.media_boost_db = cfg_.media_boost_db;
+        snap.audio_hogged = audio_hogged_;
         snap.show_session_stats = cfg_.show_session_stats;
         if (cfg_.show_session_stats) {
             snap.session_stats = session_stats_.snapshot(steady_now_ns());
@@ -1064,6 +1115,7 @@ private:
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
             mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+            update_mixer_media_boost_locked();
             sync_current_device_profile_locked();
             audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
             audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
@@ -1183,6 +1235,12 @@ private:
         } else if (key == "low_cut_enabled") {
             if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
             next_cfg.low_cut_enabled = bval;
+        } else if (key == "media_boost_enabled") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.media_boost_enabled = bval;
+        } else if (key == "media_boost_db") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..24.0"; return false; }
+            next_cfg.media_boost_db = static_cast<float>(dval);
         } else if (key == "remember_device_profiles") {
             if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
             next_cfg.remember_device_profiles = bval;
@@ -1278,6 +1336,7 @@ private:
         enabled_.store(cfg_.enabled, std::memory_order_release);
         mixer_.set_room_resonance(cfg_.room_resonance);
         mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+        update_mixer_media_boost_locked();
         sync_current_device_profile_locked();
         audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
         apply_hotkeys_locked();
@@ -1325,6 +1384,7 @@ private:
             dev_obj.emplace("buffer_frames", dev.buffer_frames);
             dev_obj.emplace("active", dev.active);
             dev_obj.emplace("is_builtin_speaker", dev.is_builtin_speaker);
+            dev_obj.emplace("hogged", dev.hogged);
 
             typewriter::JsonValue::Object perm_obj;
             perm_obj.emplace("cg_listen_access", perms.cg_listen_access);
@@ -1358,6 +1418,11 @@ private:
             out.emplace("active_app", active_app_);
             out.emplace("builtin_speaker", audio_is_builtin_speaker_);
             out.emplace("mic_active", mic_active_);
+            out.emplace("media_active", media_active_);
+            out.emplace("media_boost_enabled", cfg_.media_boost_enabled);
+            out.emplace("media_boost_db", static_cast<double>(cfg_.media_boost_db));
+            out.emplace("media_boost_active",
+                        media_active_ && cfg_.media_boost_enabled && (cfg_.media_boost_db > 0.05f));
             out.emplace("mute_on_builtin_speaker", cfg_.mute_on_builtin_speaker);
             out.emplace("mute_on_mic_active", cfg_.mute_on_mic_active);
             out.emplace("toggle_hotkey_enabled", cfg_.toggle_hotkey_enabled);
@@ -1494,6 +1559,8 @@ private:
     std::string current_device_uid_;
     bool audio_is_builtin_speaker_ = false;
     bool mic_active_ = false;
+    bool media_active_ = false;
+    bool audio_hogged_ = false;
     typewriter::SessionStats session_stats_;
     std::atomic<uint16_t> active_pack_id_{0};
     typewriter::PolyphonicMixer mixer_;

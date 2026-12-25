@@ -134,6 +134,55 @@ uint32_t query_device_buffer_frames(AudioObjectID dev) noexcept {
     return 0;
 }
 
+bool query_device_running_somewhere(AudioObjectID dev) noexcept {
+    if (dev == kAudioObjectUnknown) {
+        return false;
+    }
+    UInt32 running = 0;
+    UInt32 size = sizeof(running);
+    const AudioObjectPropertyAddress addr{
+        kAudioDevicePropertyDeviceIsRunningSomewhere,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    const OSStatus st = AudioObjectGetPropertyData(dev, &addr, 0, nullptr, &size, &running);
+    return (st == noErr && running != 0);
+}
+
+pid_t query_device_hog_pid(AudioObjectID dev) noexcept {
+    if (dev == kAudioObjectUnknown) {
+        return -1;
+    }
+    pid_t hog = -1;
+    UInt32 size = sizeof(hog);
+    const AudioObjectPropertyAddress addr{
+        kAudioDevicePropertyHogMode,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    const OSStatus st = AudioObjectGetPropertyData(dev, &addr, 0, nullptr, &size, &hog);
+    return (st == noErr) ? hog : -1;
+}
+
+uint32_t query_device_max_buffer_frames(AudioObjectID dev) noexcept {
+    if (dev == kAudioObjectUnknown) {
+        return kMaxScratchFrames;
+    }
+    AudioValueRange range{0.0, 0.0};
+    UInt32 size = sizeof(range);
+    const AudioObjectPropertyAddress addr{
+        kAudioDevicePropertyBufferFrameSizeRange,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(dev, &addr, 0, nullptr, &size, &range) == noErr &&
+        range.mMaximum > 0.0) {
+        return std::clamp<uint32_t>(
+            static_cast<uint32_t>(std::ceil(range.mMaximum)), kMaxScratchFrames, 16384u);
+    }
+    return kMaxScratchFrames;
+}
+
 bool query_is_builtin_speaker(AudioObjectID dev) {
     if (dev == kAudioObjectUnknown) {
         return false;
@@ -229,9 +278,13 @@ struct MacOSAudioBackend::Impl {
 
     AudioObjectID watched_device = kAudioObjectUnknown;
     AudioObjectPropertyListenerBlock default_dev_block = nil;
+    AudioObjectPropertyListenerBlock service_restarted_block = nil;
     AudioObjectPropertyListenerBlock device_rate_block = nil;
     AudioObjectPropertyListenerBlock device_alive_block = nil;
     AudioObjectPropertyListenerBlock device_source_block = nil;
+    AudioObjectPropertyListenerBlock device_buf_block = nil;
+    AudioObjectPropertyListenerBlock device_stream_cfg_block = nil;
+    AudioObjectPropertyListenerBlock device_hog_block = nil;
 
     std::atomic<bool> initialized{false};
     std::atomic<bool> running{false};
@@ -242,8 +295,15 @@ struct MacOSAudioBackend::Impl {
 
     std::atomic<uint32_t> idle_timeout_ms{15000};
     std::atomic<uint32_t> preferred_buffer_frames{128};
+    std::atomic<uint32_t> configured_max_frames{kMaxScratchFrames};
     std::atomic<double> active_sample_rate{48000.0};
     std::chrono::steady_clock::time_point last_wake_time_{};
+
+    bool retry_reconfig_pending = false;
+    bool start_after_retry = false;
+    uint32_t retry_attempts = 0;
+    uint32_t retry_backoff_ms = 250;
+    std::chrono::steady_clock::time_point next_retry_time{};
 
     mutable std::mutex info_mutex;
     AudioDeviceInfo device_info{};
@@ -281,25 +341,32 @@ struct MacOSAudioBackend::Impl {
         }
 
         // Mono or interleaved fallback
-        if (inNumberFrames <= self->scratch_l.size() && ioData->mBuffers[0].mData) {
-            self->hooks.render(self->hooks.context,
-                               self->scratch_l.data(),
-                               self->scratch_r.data(),
-                               inNumberFrames);
+        const UInt32 scratch_cap = static_cast<UInt32>(self->scratch_l.size());
+        if (scratch_cap > 0 && ioData->mBuffers[0].mData) {
             auto* dst = static_cast<float*>(ioData->mBuffers[0].mData);
-            const UInt32 ch = ioData->mBuffers[0].mNumberChannels;
-            if (ch == 1) {
-                for (UInt32 i = 0; i < inNumberFrames; ++i) {
-                    dst[i] = 0.5f * (self->scratch_l[i] + self->scratch_r[i]);
-                }
-            } else if (ch >= 2) {
-                for (UInt32 i = 0; i < inNumberFrames; ++i) {
-                    dst[i * ch] = self->scratch_l[i];
-                    dst[i * ch + 1] = self->scratch_r[i];
-                    for (UInt32 c = 2; c < ch; ++c) {
-                        dst[i * ch + c] = 0.0f;
+            const UInt32 ch = std::max<UInt32>(1u, ioData->mBuffers[0].mNumberChannels);
+            UInt32 offset = 0;
+            while (offset < inNumberFrames) {
+                const UInt32 chunk = std::min<UInt32>(scratch_cap, inNumberFrames - offset);
+                self->hooks.render(self->hooks.context,
+                                   self->scratch_l.data(),
+                                   self->scratch_r.data(),
+                                   chunk);
+                if (ch == 1) {
+                    for (UInt32 i = 0; i < chunk; ++i) {
+                        dst[i] = 0.5f * (self->scratch_l[i] + self->scratch_r[i]);
+                    }
+                } else {
+                    for (UInt32 i = 0; i < chunk; ++i) {
+                        dst[i * ch] = self->scratch_l[i];
+                        dst[i * ch + 1] = self->scratch_r[i];
+                        for (UInt32 c = 2; c < ch; ++c) {
+                            dst[i * ch + c] = 0.0f;
+                        }
                     }
                 }
+                dst += static_cast<size_t>(chunk) * ch;
+                offset += chunk;
             }
         }
         return noErr;
@@ -356,6 +423,36 @@ struct MacOSAudioBackend::Impl {
                 watched_device, &src_addr, hal_queue, device_source_block);
             device_source_block = nil;
         }
+        if (device_buf_block) {
+            const AudioObjectPropertyAddress buf_addr{
+                kAudioDevicePropertyBufferFrameSize,
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyElementMain,
+            };
+            (void)AudioObjectRemovePropertyListenerBlock(
+                watched_device, &buf_addr, hal_queue, device_buf_block);
+            device_buf_block = nil;
+        }
+        if (device_stream_cfg_block) {
+            const AudioObjectPropertyAddress sc_addr{
+                kAudioDevicePropertyStreamConfiguration,
+                kAudioObjectPropertyScopeOutput,
+                kAudioObjectPropertyElementMain,
+            };
+            (void)AudioObjectRemovePropertyListenerBlock(
+                watched_device, &sc_addr, hal_queue, device_stream_cfg_block);
+            device_stream_cfg_block = nil;
+        }
+        if (device_hog_block) {
+            const AudioObjectPropertyAddress hog_addr{
+                kAudioDevicePropertyHogMode,
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyElementMain,
+            };
+            (void)AudioObjectRemovePropertyListenerBlock(
+                watched_device, &hog_addr, hal_queue, device_hog_block);
+            device_hog_block = nil;
+        }
         watched_device = kAudioObjectUnknown;
     }
 
@@ -382,6 +479,64 @@ struct MacOSAudioBackend::Impl {
             raw->reconfig_requested.store(true, std::memory_order_release);
             raw->signal_pipe();
         };
+        device_buf_block = ^(UInt32 /*inNumberAddresses*/,
+                             const AudioObjectPropertyAddress* /*inAddresses*/) {
+            if (raw->watched_device != dev) {
+                return;
+            }
+            const uint32_t new_buf = query_device_buffer_frames(dev);
+            AudioDeviceInfo snap{};
+            bool notify = false;
+            {
+                std::lock_guard<std::mutex> lock(raw->info_mutex);
+                if (new_buf > 0 && raw->device_info.buffer_frames != new_buf) {
+                    raw->device_info.buffer_frames = new_buf;
+                    snap = raw->device_info;
+                    snap.active = raw->running.load(std::memory_order_relaxed);
+                    notify = true;
+                }
+            }
+            if (notify && raw->hooks.on_device_changed) {
+                raw->hooks.on_device_changed(raw->hooks.context, snap);
+            }
+            if (new_buf > raw->configured_max_frames.load(std::memory_order_relaxed)) {
+                raw->reconfig_requested.store(true, std::memory_order_release);
+                raw->signal_pipe();
+            }
+        };
+        device_stream_cfg_block = ^(UInt32 /*inNumberAddresses*/,
+                                    const AudioObjectPropertyAddress* /*inAddresses*/) {
+            raw->reconfig_requested.store(true, std::memory_order_release);
+            raw->signal_pipe();
+        };
+        device_hog_block = ^(UInt32 /*inNumberAddresses*/,
+                             const AudioObjectPropertyAddress* /*inAddresses*/) {
+            if (raw->watched_device != dev) {
+                return;
+            }
+            const pid_t hog_pid = query_device_hog_pid(dev);
+            const bool now_hogged = (hog_pid != -1 && hog_pid != ::getpid());
+            bool prev_hogged = false;
+            AudioDeviceInfo snap{};
+            bool notify = false;
+            {
+                std::lock_guard<std::mutex> lock(raw->info_mutex);
+                prev_hogged = raw->device_info.hogged;
+                if (prev_hogged != now_hogged) {
+                    raw->device_info.hogged = now_hogged;
+                    snap = raw->device_info;
+                    snap.active = raw->running.load(std::memory_order_relaxed);
+                    notify = true;
+                }
+            }
+            if (notify && raw->hooks.on_device_changed) {
+                raw->hooks.on_device_changed(raw->hooks.context, snap);
+            }
+            if (prev_hogged && !now_hogged) {
+                raw->reconfig_requested.store(true, std::memory_order_release);
+                raw->signal_pipe();
+            }
+        };
 
         const AudioObjectPropertyAddress rate_addr{
             kAudioDevicePropertyNominalSampleRate,
@@ -406,12 +561,47 @@ struct MacOSAudioBackend::Impl {
         };
         (void)AudioObjectAddPropertyListenerBlock(
             dev, &src_addr, hal_queue, device_source_block);
+
+        const AudioObjectPropertyAddress buf_addr{
+            kAudioDevicePropertyBufferFrameSize,
+            kAudioObjectPropertyScopeGlobal,
+            kAudioObjectPropertyElementMain,
+        };
+        (void)AudioObjectAddPropertyListenerBlock(
+            dev, &buf_addr, hal_queue, device_buf_block);
+
+        const AudioObjectPropertyAddress sc_addr{
+            kAudioDevicePropertyStreamConfiguration,
+            kAudioObjectPropertyScopeOutput,
+            kAudioObjectPropertyElementMain,
+        };
+        (void)AudioObjectAddPropertyListenerBlock(
+            dev, &sc_addr, hal_queue, device_stream_cfg_block);
+
+        const AudioObjectPropertyAddress hog_addr{
+            kAudioDevicePropertyHogMode,
+            kAudioObjectPropertyScopeGlobal,
+            kAudioObjectPropertyElementMain,
+        };
+        (void)AudioObjectAddPropertyListenerBlock(
+            dev, &hog_addr, hal_queue, device_hog_block);
     }
 
     bool configure_audio_unit(std::string& err) {
         const AudioObjectID dev = query_default_output_device();
-        try_apply_preferred_buffer_frames(
-            dev, preferred_buffer_frames.load(std::memory_order_relaxed));
+        const pid_t hog_pid = query_device_hog_pid(dev);
+        const bool hogged = (hog_pid != -1 && hog_pid != ::getpid());
+        const bool running_other = query_device_running_somewhere(dev);
+        if (!running_other && !hogged) {
+            try_apply_preferred_buffer_frames(
+                dev, preferred_buffer_frames.load(std::memory_order_relaxed));
+        }
+
+        const uint32_t max_frames = query_device_max_buffer_frames(dev);
+        if (scratch_l.size() < max_frames) {
+            scratch_l.assign(max_frames, 0.0f);
+            scratch_r.assign(max_frames, 0.0f);
+        }
 
         const double sr = query_device_sample_rate(dev);
         const std::string dev_name = query_device_name(dev);
@@ -437,13 +627,14 @@ struct MacOSAudioBackend::Impl {
             return false;
         }
 
-        UInt32 max_frames = kMaxScratchFrames;
+        UInt32 max_frames_prop = max_frames;
         (void)AudioUnitSetProperty(next_unit.get(),
                                    kAudioUnitProperty_MaximumFramesPerSlice,
                                    kAudioUnitScope_Global,
                                    0,
-                                   &max_frames,
-                                   sizeof(max_frames));
+                                   &max_frames_prop,
+                                   sizeof(max_frames_prop));
+        configured_max_frames.store(max_frames, std::memory_order_release);
 
         AudioStreamBasicDescription asbd{};
         asbd.mSampleRate = sr;
@@ -505,6 +696,7 @@ struct MacOSAudioBackend::Impl {
             device_info.buffer_frames = buf_frames;
             device_info.active = running.load(std::memory_order_relaxed);
             device_info.is_builtin_speaker = is_speaker;
+            device_info.hogged = hogged;
             dev_snapshot = device_info;
         }
 
@@ -521,22 +713,63 @@ struct MacOSAudioBackend::Impl {
         return true;
     }
 
-    void start_unit() {
-        if (!unit || running.load(std::memory_order_relaxed)) {
+    void schedule_reconfig_retry() noexcept {
+        if (retry_attempts >= 6) {
+            retry_reconfig_pending = false;
             return;
+        }
+        retry_reconfig_pending = true;
+        next_retry_time = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(retry_backoff_ms);
+        retry_backoff_ms = std::min(retry_backoff_ms * 2u, 2000u);
+        ++retry_attempts;
+    }
+
+    bool start_unit() {
+        if (running.load(std::memory_order_relaxed)) {
+            return true;
+        }
+        if (!unit) {
+            std::string cfg_err;
+            if (!configure_audio_unit(cfg_err)) {
+                std::cerr << "configure_audio_unit failed before start: " << cfg_err << '\n';
+                start_after_retry = true;
+                schedule_reconfig_retry();
+                return false;
+            }
         }
         if (hooks.reset_silent_frames) {
             hooks.reset_silent_frames(hooks.context);
         }
-        const OSStatus st = AudioOutputUnitStart(unit.get());
+        OSStatus st = AudioOutputUnitStart(unit.get());
+        if (st != noErr) {
+            std::cerr << "AudioOutputUnitStart failed with status " << st
+                      << "; reconfiguring DefaultOutput unit\n";
+            std::string rec_err;
+            if (configure_audio_unit(rec_err) && unit) {
+                if (hooks.reset_silent_frames) {
+                    hooks.reset_silent_frames(hooks.context);
+                }
+                st = AudioOutputUnitStart(unit.get());
+            } else if (!rec_err.empty()) {
+                std::cerr << "AudioUnit recovery configure failed: " << rec_err << '\n';
+            }
+        }
         if (st == noErr) {
+            retry_reconfig_pending = false;
+            start_after_retry = false;
+            retry_attempts = 0;
+            retry_backoff_ms = 250;
             last_wake_time_ = std::chrono::steady_clock::now();
             running.store(true, std::memory_order_release);
             std::lock_guard<std::mutex> lock(info_mutex);
             device_info.active = true;
-        } else {
-            std::cerr << "AudioOutputUnitStart failed with status " << st << '\n';
+            return true;
         }
+        std::cerr << "AudioOutputUnitStart retry failed with status " << st << '\n';
+        start_after_retry = true;
+        schedule_reconfig_retry();
+        return false;
     }
 
     void stop_unit() {
@@ -549,12 +782,23 @@ struct MacOSAudioBackend::Impl {
         device_info.active = false;
     }
 
-    void reconfigure_unit() {
-        const bool was_running = running.load(std::memory_order_relaxed);
+    void reconfigure_unit(bool force_start = false) {
+        const bool want_start =
+            force_start || start_after_retry || running.load(std::memory_order_relaxed);
         stop_unit();
         std::string err;
-        if (configure_audio_unit(err) && was_running) {
-            start_unit();
+        if (!configure_audio_unit(err)) {
+            std::cerr << "AudioUnit reconfigure failed: " << err << '\n';
+            start_after_retry = want_start;
+            schedule_reconfig_retry();
+            return;
+        }
+        retry_reconfig_pending = false;
+        retry_attempts = 0;
+        retry_backoff_ms = 250;
+        start_after_retry = false;
+        if (want_start) {
+            (void)start_unit();
         }
     }
 
@@ -563,11 +807,20 @@ struct MacOSAudioBackend::Impl {
             drain_pipe();
 
             if (reconfig_requested.exchange(false, std::memory_order_acq_rel)) {
-                reconfigure_unit();
+                retry_reconfig_pending = false;
+                retry_attempts = 0;
+                retry_backoff_ms = 250;
+                reconfigure_unit(false);
+            } else if (retry_reconfig_pending &&
+                       std::chrono::steady_clock::now() >= next_retry_time) {
+                retry_reconfig_pending = false;
+                reconfigure_unit(start_after_retry);
             }
 
             if (sleep_requested.exchange(false, std::memory_order_acq_rel)) {
                 wake_requested.store(false, std::memory_order_release);
+                retry_reconfig_pending = false;
+                start_after_retry = false;
                 stop_unit();
             }
 
@@ -576,7 +829,7 @@ struct MacOSAudioBackend::Impl {
                 last_wake_time_ = std::chrono::steady_clock::now();
                 woke_this_pass = true;
                 if (!running.load(std::memory_order_relaxed)) {
-                    start_unit();
+                    (void)start_unit();
                 }
             }
 
@@ -601,7 +854,7 @@ struct MacOSAudioBackend::Impl {
                                 device_info.active = false;
                             }
                             if (wake_requested.exchange(false, std::memory_order_acq_rel)) {
-                                start_unit();
+                                (void)start_unit();
                             }
                         }
                     }
@@ -611,7 +864,8 @@ struct MacOSAudioBackend::Impl {
             struct pollfd pfd{};
             pfd.fd = wake_pipe[0];
             pfd.events = POLLIN;
-            const int timeout_ms = running.load(std::memory_order_relaxed) ? 200 : 1000;
+            const int timeout_ms =
+                (running.load(std::memory_order_relaxed) || retry_reconfig_pending) ? 200 : 1000;
             (void)::poll(&pfd, 1, timeout_ms);
         }
 
@@ -670,6 +924,22 @@ bool MacOSAudioBackend::initialize(const AudioRenderHooks& hooks,
         impl_->hal_queue,
         impl_->default_dev_block);
 
+    impl_->service_restarted_block = ^(UInt32 /*inNumberAddresses*/,
+                                       const AudioObjectPropertyAddress* /*inAddresses*/) {
+        raw->reconfig_requested.store(true, std::memory_order_release);
+        raw->signal_pipe();
+    };
+    const AudioObjectPropertyAddress service_addr{
+        kAudioHardwarePropertyServiceRestarted,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    (void)AudioObjectAddPropertyListenerBlock(
+        kAudioObjectSystemObject,
+        &service_addr,
+        impl_->hal_queue,
+        impl_->service_restarted_block);
+
     impl_->stop_thread.store(false, std::memory_order_release);
     impl_->lifecycle_thread = std::thread([raw]() { raw->lifecycle_loop(); });
     impl_->initialized.store(true, std::memory_order_release);
@@ -712,6 +982,19 @@ void MacOSAudioBackend::shutdown() {
                 impl_->hal_queue,
                 impl_->default_dev_block);
             impl_->default_dev_block = nil;
+        }
+        if (impl_->service_restarted_block) {
+            const AudioObjectPropertyAddress service_addr{
+                kAudioHardwarePropertyServiceRestarted,
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyElementMain,
+            };
+            (void)AudioObjectRemovePropertyListenerBlock(
+                kAudioObjectSystemObject,
+                &service_addr,
+                impl_->hal_queue,
+                impl_->service_restarted_block);
+            impl_->service_restarted_block = nil;
         }
         Impl* raw = impl_.get();
         dispatch_sync(impl_->hal_queue, ^{

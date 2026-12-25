@@ -70,6 +70,9 @@ void print_human_status(const typewriter::JsonValue& resp) {
 
     const std::string default_pack = str_field("pack");
     const std::string eff_pack = str_field("effective_pack");
+    const bool boost_en = bool_field(&resp, "media_boost_enabled");
+    const bool boost_active = bool_field(&resp, "media_boost_active");
+    const int boost_db = static_cast<int>(num_field(&resp, "media_boost_db"));
 
     std::cout << "typewriterd " << str_field("version")
               << " [" << state_text << "]\n"
@@ -85,14 +88,20 @@ void print_human_status(const typewriter::JsonValue& resp) {
               << " (" << static_cast<int>(num_field(audio, "sample_rate")) << " Hz, "
               << static_cast<int>(num_field(audio, "buffer_frames")) << " frames, "
               << (bool_field(&resp, "audio_running") ? "running" : "idle")
-              << (bool_field(&resp, "builtin_speaker") ? ", speaker" : "") << ")\n"
+              << (bool_field(&resp, "builtin_speaker") ? ", speaker" : "")
+              << (bool_field(audio, "hogged") ? ", hogged" : "") << ")\n"
               << "  context:      mic=" << (bool_field(&resp, "mic_active") ? "active" : "idle")
+              << " media=" << (bool_field(&resp, "media_active") ? "playing" : "idle")
               << " app=" << str_field("active_app")
               << " auto_mute(speaker=" << (bool_field(&resp, "mute_on_builtin_speaker") ? "on" : "off")
               << ",mic=" << (bool_field(&resp, "mute_on_mic_active") ? "on" : "off") << ")\n"
               << "  realism:      velocity=" << num_field(&resp, "velocity_dynamics")
               << " room_resonance=" << num_field(&resp, "room_resonance")
               << " low_cut=" << (bool_field(&resp, "low_cut_enabled") ? "on" : "off")
+              << " media_boost=" << (boost_en
+                                         ? ("on(+" + std::to_string(boost_db) + "dB" +
+                                            (boost_active ? ",ACTIVE" : "") + ")")
+                                         : "off")
               << " profiles=" << (bool_field(&resp, "remember_device_profiles") ? "on" : "off")
               << " normalize=" << (bool_field(&resp, "normalize_packs") ? "on" : "off") << "\n"
               << "  hotkeys:      toggle=" << str_field("toggle_hotkey")

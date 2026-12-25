@@ -83,6 +83,9 @@ NSString* display_for_hotkey_string(const std::string& raw) {
 @property(nonatomic, strong) NSSlider* resonanceSlider;
 @property(nonatomic, strong) NSTextField* resonanceLabel;
 @property(nonatomic, strong) NSButton* lowCutCheck;
+@property(nonatomic, strong) NSButton* mediaBoostCheck;
+@property(nonatomic, strong) NSSlider* mediaBoostSlider;
+@property(nonatomic, strong) NSTextField* mediaBoostLabel;
 @property(nonatomic, strong) NSButton* deviceProfilesCheck;
 @property(nonatomic, strong) NSButton* normalizeCheck;
 @property(nonatomic, strong) NSPopUpButton* bellPopup;
@@ -204,6 +207,8 @@ NSString* display_for_hotkey_string(const std::string& raw) {
     cfg.velocity_dynamics = static_cast<float>(self.velocitySlider.doubleValue / 100.0);
     cfg.room_resonance = static_cast<float>(self.resonanceSlider.doubleValue / 100.0);
     cfg.low_cut_enabled = (self.lowCutCheck.state == NSControlStateValueOn);
+    cfg.media_boost_enabled = (self.mediaBoostCheck.state == NSControlStateValueOn);
+    cfg.media_boost_db = static_cast<float>(std::lround(self.mediaBoostSlider.doubleValue));
     cfg.remember_device_profiles = (self.deviceProfilesCheck.state == NSControlStateValueOn);
     cfg.normalize_packs = (self.normalizeCheck.state == NSControlStateValueOn);
 
@@ -247,6 +252,8 @@ NSString* display_for_hotkey_string(const std::string& raw) {
         [NSString stringWithFormat:@"%d%%", static_cast<int>(std::lround(self.velocitySlider.doubleValue))];
     self.resonanceLabel.stringValue =
         [NSString stringWithFormat:@"%d%%", static_cast<int>(std::lround(self.resonanceSlider.doubleValue))];
+    self.mediaBoostLabel.stringValue =
+        [NSString stringWithFormat:@"+%d dB", static_cast<int>(std::lround(self.mediaBoostSlider.doubleValue))];
 }
 
 - (void)handleControlChanged:(id)sender {
@@ -474,7 +481,7 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         };
 
         const CGFloat winW = 580.0;
-        const CGFloat winH = 568.0;
+        const CGFloat winH = 624.0;
         NSWindow* win = [[NSWindow alloc]
             initWithContentRect:NSMakeRect(0, 0, winW, winH)
                       styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
@@ -614,6 +621,28 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         lowCutChk.state = snapshot.cfg.low_cut_enabled ? NSControlStateValueOn : NSControlStateValueOff;
         [v1 addSubview:lowCutChk];
         ctrl.lowCutCheck = lowCutChk;
+
+        y -= 24.0;
+        NSButton* mediaBoostChk = [NSButton checkboxWithTitle:l10n("prefs.media_boost")
+                                                       target:ctrl
+                                                       action:@selector(handleControlChanged:)];
+        mediaBoostChk.frame = NSMakeRect(216, y, 330, 22);
+        mediaBoostChk.state =
+            snapshot.cfg.media_boost_enabled ? NSControlStateValueOn : NSControlStateValueOff;
+        [v1 addSubview:mediaBoostChk];
+        ctrl.mediaBoostCheck = mediaBoostChk;
+
+        y -= 28.0;
+        add_slider(v1,
+                   l10n("prefs.media_boost_db"),
+                   y,
+                   0.0,
+                   24.0,
+                   snapshot.cfg.media_boost_db,
+                   &sPtr,
+                   &lPtr);
+        ctrl.mediaBoostSlider = sPtr;
+        ctrl.mediaBoostLabel = lPtr;
 
         y -= 24.0;
         NSButton* profChk = [NSButton checkboxWithTitle:l10n("prefs.device_profiles")
