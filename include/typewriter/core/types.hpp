@@ -92,6 +92,7 @@ struct PermissionStatus {
 
 struct AudioDeviceInfo {
     std::string name;
+    std::string uid;
     double sample_rate = 0.0;
     uint32_t buffer_frames = 0;
     bool active = false;

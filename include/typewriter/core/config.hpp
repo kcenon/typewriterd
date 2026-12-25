@@ -10,6 +10,12 @@
 
 namespace typewriter {
 
+struct DeviceAudioProfile {
+    float volume = 0.80f;
+    float room_resonance = 0.15f;
+    bool low_cut_enabled = false;
+};
+
 struct Config {
     float volume = 0.80f;
     std::string pack_name = "buckling";
@@ -23,15 +29,21 @@ struct Config {
     float stereo_pan_strength = 0.50f;
     float velocity_dynamics = 0.25f;
     float room_resonance = 0.15f;
+    bool low_cut_enabled = false;
     bool normalize_packs = true;
     bool mute_on_builtin_speaker = false;
     bool mute_on_mic_active = false;
     bool toggle_hotkey_enabled = true;
+    std::string toggle_hotkey = "ctrl+opt+cmd+m";
+    std::string next_pack_hotkey;
+    bool remember_device_profiles = true;
+    bool show_session_stats = true;
     MarginBellMode margin_bell_mode = MarginBellMode::Off;
     uint32_t margin_bell_column = 72;
     uint32_t idle_timeout_ms = 15000;
     uint32_t preferred_buffer_frames = 128;
     std::map<std::string, std::string> app_rules;
+    std::map<std::string, DeviceAudioProfile> device_profiles;
 };
 
 void clamp_config(Config& cfg) noexcept;

@@ -138,6 +138,9 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     const float target_g = target_gain_.load(std::memory_order_relaxed);
     const float res = std::clamp(room_resonance_.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const bool use_reflection = (res > 0.001f);
+    const bool use_hpf = low_cut_enabled_.load(std::memory_order_relaxed);
+    constexpr double kHpfCutoffHz = 140.0;
+    const float hpf_a = static_cast<float>(out_sr / (out_sr + 2.0 * std::numbers::pi * kHpfCutoffHz));
     constexpr size_t kMask = kReflDelaySize - 1;
     const size_t d1 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0031), 1, kMask);
     const size_t d2 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0067), 1, kMask);
@@ -210,8 +213,21 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
         const float scaled_l = mix_l * current_gain_;
         const float scaled_r = mix_r * current_gain_;
 
-        out_l[f] = std::tanh(scaled_l * 0.9f);
-        out_r[f] = std::tanh(scaled_r * 0.9f);
+        float shaped_l = scaled_l;
+        float shaped_r = scaled_r;
+        if (use_hpf) {
+            const float y_l = hpf_a * (hpf_prev_out_l_ + shaped_l - hpf_prev_in_l_);
+            const float y_r = hpf_a * (hpf_prev_out_r_ + shaped_r - hpf_prev_in_r_);
+            hpf_prev_in_l_ = shaped_l;
+            hpf_prev_in_r_ = shaped_r;
+            hpf_prev_out_l_ = (std::abs(y_l) < 1e-8f) ? 0.0f : y_l;
+            hpf_prev_out_r_ = (std::abs(y_r) < 1e-8f) ? 0.0f : y_r;
+            shaped_l = hpf_prev_out_l_;
+            shaped_r = hpf_prev_out_r_;
+        }
+
+        out_l[f] = std::tanh(shaped_l * 0.9f);
+        out_r[f] = std::tanh(shaped_r * 0.9f);
     }
 
     if (any_active) {
@@ -221,6 +237,10 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
         residual_r_ = 0.0f;
         refl_lp_l_ = 0.0f;
         refl_lp_r_ = 0.0f;
+        hpf_prev_in_l_ = 0.0f;
+        hpf_prev_out_l_ = 0.0f;
+        hpf_prev_in_r_ = 0.0f;
+        hpf_prev_out_r_ = 0.0f;
         silent_frames_.fetch_add(frames, std::memory_order_relaxed);
     }
 
@@ -260,6 +280,14 @@ void PolyphonicMixer::set_room_resonance(float amount) noexcept {
 
 float PolyphonicMixer::room_resonance() const noexcept {
     return room_resonance_.load(std::memory_order_relaxed);
+}
+
+void PolyphonicMixer::set_low_cut_enabled(bool enabled) noexcept {
+    low_cut_enabled_.store(enabled, std::memory_order_relaxed);
+}
+
+bool PolyphonicMixer::low_cut_enabled() const noexcept {
+    return low_cut_enabled_.load(std::memory_order_relaxed);
 }
 
 void PolyphonicMixer::set_output_sample_rate(double sample_rate) noexcept {
