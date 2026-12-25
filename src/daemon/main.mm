@@ -7,8 +7,11 @@
 
 #include "platform/macos/macos_audio_backend.hpp"
 #include "platform/macos/macos_audio_decoder.hpp"
+#include "platform/macos/macos_config_watcher.hpp"
+#include "platform/macos/macos_context_monitor.hpp"
 #include "platform/macos/macos_input_backend.hpp"
 #include "platform/macos/macos_power_monitor.hpp"
+#include "platform/macos/macos_preferences_window.hpp"
 #include "platform/macos/macos_status_bar.hpp"
 #include "typewriter/audio/polyphonic_mixer.hpp"
 #include "typewriter/audio/typewriter_synth.hpp"
@@ -19,10 +22,13 @@
 #include "typewriter/core/spsc_ring_buffer.hpp"
 #include "typewriter/ipc/control_protocol.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
@@ -152,32 +158,46 @@ std::filesystem::path resolve_pack_dir(const std::filesystem::path& user_packs_r
 
 std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
     const typewriter::Config& cfg,
+    const std::string& requested_pack,
     std::string& err) {
-    if (cfg.pack_name == "buckling-dsp") {
+    const std::string& pack = requested_pack.empty() ? cfg.pack_name : requested_pack;
+    if (pack == "buckling-dsp") {
         return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
     }
-    if (cfg.pack_name == "typewriter" || cfg.pack_name == "typewriter-dsp") {
+    if (pack == "typewriter" || pack == "typewriter-dsp") {
         return typewriter::synthesize_builtin_typewriter_bank(typewriter::kCanonicalSampleRate);
+    }
+    if (pack == "topre") {
+        return typewriter::synthesize_builtin_topre_bank(typewriter::kCanonicalSampleRate);
+    }
+    if (pack == "linear") {
+        return typewriter::synthesize_builtin_linear_bank(typewriter::kCanonicalSampleRate);
+    }
+    if (pack == "mx-blue") {
+        return typewriter::synthesize_builtin_mx_blue_bank(typewriter::kCanonicalSampleRate);
     }
 
     const std::filesystem::path packs_root =
         cfg.packs_dir.empty() ? typewriter::default_packs_dir()
                               : std::filesystem::path(cfg.packs_dir);
 
-    if (cfg.pack_name.empty() || cfg.pack_name == "buckling" || cfg.pack_name == "builtin") {
+    auto decoder = [](const std::filesystem::path& p,
+                      double sr,
+                      typewriter::SampleBuffer& out,
+                      std::string& dec_err) {
+        return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+    };
+
+    if (pack.empty() || pack == "buckling" || pack == "builtin") {
         const std::filesystem::path buckling_dir = resolve_pack_dir(packs_root, "buckling");
         std::error_code ec;
         if (std::filesystem::exists(buckling_dir / "pack.json", ec)) {
             auto loaded = typewriter::load_sound_pack(
                 buckling_dir,
                 typewriter::kCanonicalSampleRate,
-                [](const std::filesystem::path& p,
-                   double sr,
-                   typewriter::SampleBuffer& out,
-                   std::string& dec_err) {
-                    return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
-                },
-                err);
+                decoder,
+                err,
+                cfg.normalize_packs);
             if (loaded) {
                 return loaded;
             }
@@ -188,17 +208,65 @@ std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
         return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
     }
 
-    const std::filesystem::path pack_dir = resolve_pack_dir(packs_root, cfg.pack_name);
+    const std::filesystem::path pack_dir = resolve_pack_dir(packs_root, pack);
     return typewriter::load_sound_pack(
         pack_dir,
         typewriter::kCanonicalSampleRate,
-        [](const std::filesystem::path& p,
-           double sr,
-           typewriter::SampleBuffer& out,
-           std::string& dec_err) {
-            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
-        },
-        err);
+        decoder,
+        err,
+        cfg.normalize_packs);
+}
+
+std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
+    const typewriter::Config& cfg,
+    std::string& err) {
+    return load_bank_for_config(cfg, cfg.pack_name, err);
+}
+
+bool parse_json_bool(const typewriter::JsonValue* val, bool& out) noexcept {
+    if (!val) {
+        return false;
+    }
+    if (const auto* b = val->as_bool()) {
+        out = *b;
+        return true;
+    }
+    if (const auto* s = val->as_string()) {
+        std::string low;
+        low.reserve(s->size());
+        for (char c : *s) {
+            low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        }
+        if (low == "true" || low == "on" || low == "1" || low == "yes") {
+            out = true;
+            return true;
+        }
+        if (low == "false" || low == "off" || low == "0" || low == "no") {
+            out = false;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool parse_json_double(const typewriter::JsonValue* val, double& out) noexcept {
+    if (!val) {
+        return false;
+    }
+    if (const auto* d = val->as_number()) {
+        out = *d;
+        return std::isfinite(out);
+    }
+    if (const auto* s = val->as_string()) {
+        try {
+            size_t idx = 0;
+            out = std::stod(*s, &idx);
+            return idx == s->size() && std::isfinite(out);
+        } catch (...) {
+            return false;
+        }
+    }
+    return false;
 }
 
 int run_self_test_audio() {
@@ -365,29 +433,42 @@ public:
         }
 
         enabled_.store(cfg_.enabled, std::memory_order_release);
+        effective_pack_ = cfg_.pack_name;
         mixer_.set_master_gain(cfg_.volume);
+        mixer_.set_room_resonance(cfg_.room_resonance);
         router_.update_config(cfg_);
         router_.update_slot_counts(*bank);
         mixer_.swap_sound_bank(std::move(bank), false);
 
         typewriter::AudioRenderHooks hooks{};
-        hooks.context = &mixer_;
+        hooks.context = this;
         hooks.render = [](void* ctx, float* out_l, float* out_r, uint32_t frames) noexcept {
-            static_cast<typewriter::PolyphonicMixer*>(ctx)->render(out_l, out_r, frames);
+            static_cast<DaemonRuntime*>(ctx)->mixer_.render(out_l, out_r, frames);
         };
         hooks.silent_frames = [](void* ctx) noexcept -> uint64_t {
-            return static_cast<typewriter::PolyphonicMixer*>(ctx)->silent_frames();
+            return static_cast<DaemonRuntime*>(ctx)->mixer_.silent_frames();
         };
         hooks.reset_silent_frames = [](void* ctx) noexcept {
-            static_cast<typewriter::PolyphonicMixer*>(ctx)->reset_silent_frames();
+            static_cast<DaemonRuntime*>(ctx)->mixer_.reset_silent_frames();
         };
         hooks.on_sample_rate = [](void* ctx, double sr) noexcept {
-            static_cast<typewriter::PolyphonicMixer*>(ctx)->set_output_sample_rate(sr);
+            static_cast<DaemonRuntime*>(ctx)->mixer_.set_output_sample_rate(sr);
+        };
+        hooks.on_device_changed = [](void* ctx, const typewriter::AudioDeviceInfo& info) {
+            auto* self = static_cast<DaemonRuntime*>(ctx);
+            if (!self || self->shutdown_requested_.load(std::memory_order_acquire)) {
+                return;
+            }
+            const bool is_spk = info.is_builtin_speaker;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->handle_device_speaker_changed(is_spk);
+            });
         };
 
         if (!audio_.initialize(hooks, cfg_.preferred_buffer_frames, cfg_.idle_timeout_ms, err)) {
             return false;
         }
+        audio_is_builtin_speaker_ = audio_.current_device().is_builtin_speaker;
 
         if (opts_.debug_events) {
             debug_stop_.store(false, std::memory_order_release);
@@ -398,12 +479,46 @@ public:
             if (!CGPreflightListenEventAccess()) {
                 (void)CGRequestListenEventAccess();
             }
+            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+            input_.set_toggle_hotkey_callback([this]() {
+                if (!shutdown_requested_.load(std::memory_order_acquire)) {
+                    (void)toggle_pause();
+                }
+            });
             if (!input_.start([this](const typewriter::KeyEvent& ev) { on_key_event(ev); }, err)) {
                 shutdown();
                 return false;
             }
             input_started_ = true;
+
+            context_.start(
+                [this](const std::string& bundle_id) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        handle_app_changed(bundle_id);
+                    });
+                },
+                [this](bool mic_active) {
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        handle_mic_changed(mic_active);
+                    });
+                });
+            active_app_ = context_.active_bundle_id();
+            mic_active_ = context_.is_mic_active();
         }
+
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            recompute_context_and_mute_locked();
+        }
+
+        config_watcher_.start(opts_.config_path, [this]() {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!shutdown_requested_.load(std::memory_order_acquire)) {
+                    std::string reload_err;
+                    (void)reload_all(reload_err);
+                }
+            });
+        });
 
         power_.start(
             [this]() {
@@ -430,12 +545,8 @@ public:
     void start_status_bar() {
         typewriter::macos::StatusBarActions actions{};
         actions.get_snapshot = [this]() { return build_status_bar_snapshot(); };
-        actions.toggle_pause = [this]() {
-            (void)toggle_pause();
-        };
-        actions.set_volume_pct = [this](int pct) {
-            (void)set_volume_pct(pct);
-        };
+        actions.toggle_pause = [this]() { (void)toggle_pause(); };
+        actions.set_volume_pct = [this](int pct) { (void)set_volume_pct(pct); };
         actions.select_pack = [this](const std::string& name) {
             std::string err;
             (void)select_pack(name, err);
@@ -444,9 +555,40 @@ public:
             std::string err;
             (void)trigger_test(cat, err);
         };
+        actions.toggle_mute_on_speaker = [this]() {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                cfg_.mute_on_builtin_speaker = !cfg_.mute_on_builtin_speaker;
+                persist_config_locked();
+                recompute_context_and_mute_locked();
+            }
+            status_bar_.refresh();
+        };
+        actions.toggle_mute_on_mic = [this]() {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                cfg_.mute_on_mic_active = !cfg_.mute_on_mic_active;
+                persist_config_locked();
+                recompute_context_and_mute_locked();
+            }
+            status_bar_.refresh();
+        };
+        actions.toggle_hotkey = [this]() {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                cfg_.toggle_hotkey_enabled = !cfg_.toggle_hotkey_enabled;
+                input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+                persist_config_locked();
+            }
+            status_bar_.refresh();
+        };
+        actions.open_preferences = [this]() { open_preferences_window(); };
         actions.reload_config = [this]() {
             std::string err;
             (void)reload_all(err);
+        };
+        actions.check_updates = []() {
+            typewriter::macos::check_for_updates_async(TYPEWRITERD_VERSION);
         };
         actions.quit_app = [this]() { request_shutdown(); };
         status_bar_.start(std::move(actions));
@@ -472,6 +614,9 @@ public:
     }
 
     void shutdown() {
+        prefs_window_.close();
+        config_watcher_.stop();
+        context_.stop();
         status_bar_.stop();
         ipc_.stop();
         power_.stop();
@@ -487,20 +632,93 @@ public:
     }
 
 private:
-    typewriter::macos::StatusBarSnapshot build_status_bar_snapshot() {
-        std::lock_guard<std::mutex> lock(state_mutex_);
-        const auto perms = input_.check_permissions();
-        typewriter::macos::StatusBarSnapshot snap;
-        snap.version = TYPEWRITERD_VERSION;
-        snap.enabled = enabled_.load(std::memory_order_relaxed);
-        snap.paused = paused_.load(std::memory_order_relaxed);
-        snap.volume_pct = static_cast<int>(std::lround(cfg_.volume * 100.0f));
-        snap.active_pack = cfg_.pack_name;
-        snap.cg_granted = perms.cg_listen_access;
-        snap.hid_granted = perms.hid_listen_access;
-        snap.secure_input = input_started_ ? input_.is_secure_input_active()
-                                           : perms.secure_input_active;
+    void persist_config_locked() {
+        config_watcher_.suppress_next_change();
+        std::string save_err;
+        (void)typewriter::save_config_file(opts_.config_path, cfg_, save_err);
+    }
 
+    void recompute_context_and_mute_locked() {
+        std::string matched_val;
+        const bool has_rule =
+            typewriter::evaluate_app_rule(cfg_.app_rules, active_app_, matched_val);
+
+        const bool sec = input_started_ && input_.is_secure_input_active();
+        const bool spk = cfg_.mute_on_builtin_speaker && audio_is_builtin_speaker_;
+        const bool mic = cfg_.mute_on_mic_active && mic_active_;
+        const bool rule_mute = has_rule && (matched_val == "mute");
+
+        typewriter::AutoMuteReason reason = typewriter::AutoMuteReason::None;
+        if (sec) {
+            reason = typewriter::AutoMuteReason::SecureInput;
+        } else if (spk) {
+            reason = typewriter::AutoMuteReason::BuiltinSpeaker;
+        } else if (mic) {
+            reason = typewriter::AutoMuteReason::MicActive;
+        } else if (rule_mute) {
+            reason = typewriter::AutoMuteReason::AppRule;
+        }
+
+        const bool manual = paused_.load(std::memory_order_acquire);
+        const bool muted = !cfg_.enabled || manual || reason != typewriter::AutoMuteReason::None;
+        auto_mute_reason_.store(reason, std::memory_order_release);
+        effective_muted_.store(muted, std::memory_order_release);
+        if (muted && audio_.is_running()) {
+            audio_.sleep_now();
+        }
+
+        const std::string target_pack =
+            (has_rule && !rule_mute) ? matched_val : cfg_.pack_name;
+        if (target_pack != effective_pack_) {
+            std::string pack_err;
+            auto next_bank = load_bank_for_config(cfg_, target_pack, pack_err);
+            if (next_bank) {
+                router_.update_slot_counts(*next_bank);
+                mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+                effective_pack_ = target_pack;
+            }
+        }
+    }
+
+    void handle_device_speaker_changed(bool is_builtin_speaker) {
+        if (shutdown_requested_.load(std::memory_order_acquire)) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            audio_is_builtin_speaker_ = is_builtin_speaker;
+            recompute_context_and_mute_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    void handle_app_changed(const std::string& bundle_id) {
+        if (shutdown_requested_.load(std::memory_order_acquire)) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            active_app_ = bundle_id;
+            recompute_context_and_mute_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    void handle_mic_changed(bool mic_active) {
+        if (shutdown_requested_.load(std::memory_order_acquire)) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            mic_active_ = mic_active;
+            recompute_context_and_mute_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    std::vector<std::string> collect_available_packs_locked() const {
+        std::vector<std::string> packs = {
+            "buckling", "buckling-dsp", "typewriter", "topre", "linear", "mx-blue"};
         const std::filesystem::path packs_root =
             cfg_.packs_dir.empty() ? typewriter::default_packs_dir()
                                   : std::filesystem::path(cfg_.packs_dir);
@@ -513,30 +731,133 @@ private:
                 if (entry.is_directory(ec) &&
                     std::filesystem::exists(entry.path() / "pack.json", ec)) {
                     const std::string name = entry.path().filename().string();
-                    if (std::find(snap.available_packs.begin(), snap.available_packs.end(), name) ==
-                        snap.available_packs.end()) {
-                        snap.available_packs.push_back(name);
+                    if (std::find(packs.begin(), packs.end(), name) == packs.end()) {
+                        packs.push_back(name);
                     }
                 }
             }
         };
         scan_packs(packs_root);
         scan_packs(bundled_packs_dir());
-        std::sort(snap.available_packs.begin(), snap.available_packs.end());
+        return packs;
+    }
+
+    void open_preferences_window() {
+        typewriter::macos::PreferencesSnapshot snap;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            snap.version = TYPEWRITERD_VERSION;
+            snap.cfg = cfg_;
+            snap.available_packs = collect_available_packs_locked();
+            snap.active_app = active_app_;
+        }
+
+        typewriter::macos::PreferencesCallbacks cbs;
+        cbs.apply_config = [this](const typewriter::Config& next, bool save_disk) {
+            std::string err;
+            (void)apply_updated_config(next, save_disk, err);
+        };
+        cbs.open_packs_folder = [this]() {
+            std::filesystem::path packs_dir;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                packs_dir = cfg_.packs_dir.empty() ? typewriter::default_packs_dir()
+                                                 : std::filesystem::path(cfg_.packs_dir);
+            }
+            std::error_code ec;
+            std::filesystem::create_directories(packs_dir, ec);
+            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:packs_dir.c_str()]];
+            if (url) {
+                [[NSWorkspace sharedWorkspace] openURL:url];
+            }
+        };
+        cbs.check_updates = []() {
+            typewriter::macos::check_for_updates_async(TYPEWRITERD_VERSION);
+        };
+        cbs.reload_config = [this]() {
+            std::string err;
+            (void)reload_all(err);
+        };
+        prefs_window_.show(snap, std::move(cbs));
+    }
+
+    bool apply_updated_config(typewriter::Config next_cfg, bool save_disk, std::string& err) {
+        typewriter::clamp_config(next_cfg);
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            const bool need_bank_reload =
+                (next_cfg.pack_name != cfg_.pack_name) ||
+                (next_cfg.packs_dir != cfg_.packs_dir) ||
+                (next_cfg.normalize_packs != cfg_.normalize_packs);
+            if (need_bank_reload) {
+                auto next_bank = load_bank_for_config(next_cfg, next_cfg.pack_name, err);
+                if (!next_bank) {
+                    return false;
+                }
+                router_.update_slot_counts(*next_bank);
+                mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+                effective_pack_ = next_cfg.pack_name;
+            }
+            cfg_ = std::move(next_cfg);
+            enabled_.store(cfg_.enabled, std::memory_order_release);
+            mixer_.set_master_gain(cfg_.volume);
+            mixer_.set_room_resonance(cfg_.room_resonance);
+            audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
+            audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
+            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+            router_.update_config(cfg_);
+            recompute_context_and_mute_locked();
+            if (save_disk) {
+                persist_config_locked();
+            }
+        }
+        status_bar_.refresh();
+        return true;
+    }
+
+    typewriter::macos::StatusBarSnapshot build_status_bar_snapshot() {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        const auto perms = input_.check_permissions();
+        typewriter::macos::StatusBarSnapshot snap;
+        snap.version = TYPEWRITERD_VERSION;
+        snap.enabled = enabled_.load(std::memory_order_relaxed);
+        snap.paused = paused_.load(std::memory_order_relaxed);
+        snap.volume_pct = static_cast<int>(std::lround(cfg_.volume * 100.0f));
+        snap.active_pack = cfg_.pack_name;
+        snap.effective_pack = effective_pack_;
+        snap.available_packs = collect_available_packs_locked();
+        snap.cg_granted = perms.cg_listen_access;
+        snap.hid_granted = perms.hid_listen_access;
+        snap.secure_input = input_started_ ? input_.is_secure_input_active()
+                                           : perms.secure_input_active;
+        snap.auto_mute_reason = auto_mute_reason_.load(std::memory_order_relaxed);
+        snap.active_app = active_app_;
+        snap.mute_on_builtin_speaker = cfg_.mute_on_builtin_speaker;
+        snap.mute_on_mic_active = cfg_.mute_on_mic_active;
+        snap.toggle_hotkey_enabled = cfg_.toggle_hotkey_enabled;
+        snap.is_builtin_speaker = audio_is_builtin_speaker_;
+        snap.mic_active = mic_active_;
         return snap;
     }
 
     void set_paused_state(bool paused) {
-        paused_.store(paused, std::memory_order_release);
-        if (paused) {
-            audio_.sleep_now();
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            paused_.store(paused, std::memory_order_release);
+            recompute_context_and_mute_locked();
         }
         status_bar_.refresh();
     }
 
     bool toggle_pause() {
-        const bool now_paused = !paused_.load(std::memory_order_acquire);
-        set_paused_state(now_paused);
+        bool now_paused = false;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            now_paused = !paused_.load(std::memory_order_acquire);
+            paused_.store(now_paused, std::memory_order_release);
+            recompute_context_and_mute_locked();
+        }
+        status_bar_.refresh();
         return now_paused;
     }
 
@@ -556,13 +877,15 @@ private:
             std::lock_guard<std::mutex> lock(state_mutex_);
             typewriter::Config next_cfg = cfg_;
             next_cfg.pack_name = name;
-            auto next_bank = load_bank_for_config(next_cfg, err);
+            auto next_bank = load_bank_for_config(next_cfg, next_cfg.pack_name, err);
             if (!next_bank) {
                 return false;
             }
             router_.update_slot_counts(*next_bank);
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
             cfg_.pack_name = next_cfg.pack_name;
+            effective_pack_ = cfg_.pack_name;
+            recompute_context_and_mute_locked();
         }
         status_bar_.refresh();
         return true;
@@ -581,18 +904,22 @@ private:
                 typewriter::clamp_config(next_cfg);
             }
 
-            auto next_bank = load_bank_for_config(next_cfg, err);
+            auto next_bank = load_bank_for_config(next_cfg, next_cfg.pack_name, err);
             if (!next_bank) {
                 return false;
             }
             cfg_ = std::move(next_cfg);
+            effective_pack_ = cfg_.pack_name;
             enabled_.store(cfg_.enabled, std::memory_order_release);
             mixer_.set_master_gain(cfg_.volume);
+            mixer_.set_room_resonance(cfg_.room_resonance);
             audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
             audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
+            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
             router_.update_config(cfg_);
             router_.update_slot_counts(*next_bank);
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+            recompute_context_and_mute_locked();
         }
         status_bar_.refresh();
         return true;
@@ -626,14 +953,15 @@ private:
         }
         return true;
     }
+
     void on_key_event(const typewriter::KeyEvent& ev) noexcept {
         events_received_.fetch_add(1, std::memory_order_relaxed);
         if (opts_.debug_events) {
             (void)debug_ring_.try_push(DebugEventRecord{
                 ev.category, ev.action, ev.source, ev.pan_hint});
         }
-        if (!enabled_.load(std::memory_order_relaxed) ||
-            paused_.load(std::memory_order_relaxed)) {
+        if (effective_muted_.load(std::memory_order_relaxed) ||
+            (input_started_ && input_.is_secure_input_active())) {
             return;
         }
 
@@ -678,6 +1006,101 @@ private:
         }
     }
 
+    bool handle_set_ipc_locked(const std::string& key,
+                               const typewriter::JsonValue* val,
+                               std::string& err) {
+        typewriter::Config next_cfg = cfg_;
+        bool bval = false;
+        double dval = 0.0;
+
+        if (key == "mute_on_builtin_speaker") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.mute_on_builtin_speaker = bval;
+        } else if (key == "mute_on_mic_active") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.mute_on_mic_active = bval;
+        } else if (key == "toggle_hotkey_enabled") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.toggle_hotkey_enabled = bval;
+        } else if (key == "key_up_enabled") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.key_up_enabled = bval;
+        } else if (key == "auto_repeat_enabled") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.auto_repeat_enabled = bval;
+        } else if (key == "normalize_packs") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.normalize_packs = bval;
+        } else if (key == "velocity_dynamics") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.0"; return false; }
+            next_cfg.velocity_dynamics = static_cast<float>(dval);
+        } else if (key == "room_resonance") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.0"; return false; }
+            next_cfg.room_resonance = static_cast<float>(dval);
+        } else if (key == "stereo_pan_strength") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.0"; return false; }
+            next_cfg.stereo_pan_strength = static_cast<float>(dval);
+        } else if (key == "key_up_gain") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.5"; return false; }
+            next_cfg.key_up_gain = static_cast<float>(dval);
+        } else if (key == "max_repeat_hz") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 1..100"; return false; }
+            next_cfg.max_repeat_hz = static_cast<float>(dval);
+        } else if (key == "margin_bell_mode") {
+            const auto* s = val ? val->as_string() : nullptr;
+            typewriter::MarginBellMode mode = next_cfg.margin_bell_mode;
+            if (!s || !typewriter::parse_margin_bell_mode(*s, mode)) {
+                err = "expected off, on_return, or at_column";
+                return false;
+            }
+            next_cfg.margin_bell_mode = mode;
+        } else if (key == "margin_bell_column") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 1..240"; return false; }
+            next_cfg.margin_bell_column = static_cast<uint32_t>(std::lround(dval));
+        } else if (key == "idle_timeout_ms") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric 0..300000"; return false; }
+            next_cfg.idle_timeout_ms = static_cast<uint32_t>(std::lround(dval));
+        } else if (key == "app_rule") {
+            const auto* s = val ? val->as_string() : nullptr;
+            const size_t eq = s ? s->find('=') : std::string::npos;
+            if (!s || eq == std::string::npos || eq == 0) {
+                err = "expected app_rule value formatted as '<bundle_id>=<mute|pack|remove>'";
+                return false;
+            }
+            const std::string bundle = s->substr(0, eq);
+            const std::string target = s->substr(eq + 1);
+            if (target.empty() || target == "remove" || target == "none") {
+                next_cfg.app_rules.erase(bundle);
+            } else {
+                next_cfg.app_rules[bundle] = target;
+            }
+        } else {
+            err = "unknown config key: " + key;
+            return false;
+        }
+
+        typewriter::clamp_config(next_cfg);
+        if (next_cfg.normalize_packs != cfg_.normalize_packs) {
+            auto next_bank = load_bank_for_config(next_cfg, next_cfg.pack_name, err);
+            if (!next_bank) {
+                return false;
+            }
+            router_.update_slot_counts(*next_bank);
+            mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+            effective_pack_ = next_cfg.pack_name;
+        }
+
+        cfg_ = std::move(next_cfg);
+        enabled_.store(cfg_.enabled, std::memory_order_release);
+        mixer_.set_room_resonance(cfg_.room_resonance);
+        audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
+        input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+        router_.update_config(cfg_);
+        recompute_context_and_mute_locked();
+        persist_config_locked();
+        return true;
+    }
+
     typewriter::JsonValue handle_ipc(const typewriter::JsonValue& req) {
         const auto* cmd_val = req.find("cmd");
         if (!cmd_val || !cmd_val->as_string()) {
@@ -689,12 +1112,19 @@ private:
             std::lock_guard<std::mutex> lock(state_mutex_);
             const auto dev = audio_.current_device();
             const auto perms = input_.check_permissions();
+            const auto packs = collect_available_packs_locked();
+            typewriter::JsonValue::Array packs_arr;
+            packs_arr.reserve(packs.size());
+            for (const auto& p : packs) {
+                packs_arr.emplace_back(p);
+            }
 
             typewriter::JsonValue::Object dev_obj;
             dev_obj.emplace("name", dev.name);
             dev_obj.emplace("sample_rate", dev.sample_rate);
             dev_obj.emplace("buffer_frames", dev.buffer_frames);
             dev_obj.emplace("active", dev.active);
+            dev_obj.emplace("is_builtin_speaker", dev.is_builtin_speaker);
 
             typewriter::JsonValue::Object perm_obj;
             perm_obj.emplace("cg_listen_access", perms.cg_listen_access);
@@ -714,9 +1144,24 @@ private:
             out.emplace("version", std::string(TYPEWRITERD_VERSION));
             out.emplace("enabled", enabled_.load(std::memory_order_relaxed));
             out.emplace("paused", paused_.load(std::memory_order_relaxed));
+            out.emplace("effective_muted", effective_muted_.load(std::memory_order_relaxed));
+            out.emplace("auto_mute_reason",
+                        std::string(typewriter::to_string(
+                            auto_mute_reason_.load(std::memory_order_relaxed))));
             out.emplace("input_active", input_started_);
             out.emplace("volume", static_cast<int>(std::lround(cfg_.volume * 100.0f)));
             out.emplace("pack", cfg_.pack_name);
+            out.emplace("effective_pack", effective_pack_);
+            out.emplace("available_packs", typewriter::JsonValue(std::move(packs_arr)));
+            out.emplace("active_app", active_app_);
+            out.emplace("builtin_speaker", audio_is_builtin_speaker_);
+            out.emplace("mic_active", mic_active_);
+            out.emplace("mute_on_builtin_speaker", cfg_.mute_on_builtin_speaker);
+            out.emplace("mute_on_mic_active", cfg_.mute_on_mic_active);
+            out.emplace("toggle_hotkey_enabled", cfg_.toggle_hotkey_enabled);
+            out.emplace("velocity_dynamics", static_cast<double>(cfg_.velocity_dynamics));
+            out.emplace("room_resonance", static_cast<double>(cfg_.room_resonance));
+            out.emplace("normalize_packs", cfg_.normalize_packs);
             out.emplace("audio_running", audio_.is_running());
             out.emplace("secure_input", input_started_ ? input_.is_secure_input_active()
                                                        : perms.secure_input_active);
@@ -762,6 +1207,25 @@ private:
             return make_ok_message("pack=" + *name_val->as_string());
         }
 
+        if (cmd == "set") {
+            const auto* key_val = req.find("key");
+            const auto* val = req.find("value");
+            if (!key_val || !key_val->as_string() || key_val->as_string()->empty() || !val) {
+                return make_error_response("set command requires 'key' and 'value'");
+            }
+            std::string set_err;
+            bool ok = false;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                ok = handle_set_ipc_locked(*key_val->as_string(), val, set_err);
+            }
+            if (!ok) {
+                return make_error_response(set_err);
+            }
+            status_bar_.refresh();
+            return make_ok_message(*key_val->as_string() + " updated");
+        }
+
         if (cmd == "reload") {
             std::string reload_err;
             if (!reload_all(reload_err)) {
@@ -794,17 +1258,26 @@ private:
     std::mutex state_mutex_;
     std::mutex synthetic_noinput_mutex_;
     typewriter::Config cfg_{};
+    std::string effective_pack_{"buckling"};
+    std::string active_app_;
+    bool audio_is_builtin_speaker_ = false;
+    bool mic_active_ = false;
     typewriter::PolyphonicMixer mixer_;
     typewriter::KeyRouter router_;
     typewriter::macos::MacOSAudioBackend audio_;
     typewriter::macos::MacOSInputBackend input_;
+    typewriter::macos::MacOSContextMonitor context_;
+    typewriter::macos::MacOSConfigWatcher config_watcher_;
     typewriter::macos::MacOSPowerMonitor power_;
+    typewriter::macos::MacOSPreferencesWindow prefs_window_;
     typewriter::macos::MacOSStatusBar status_bar_;
     typewriter::ipc::ControlServer ipc_;
 
     bool input_started_ = false;
     std::atomic<bool> enabled_{true};
     std::atomic<bool> paused_{false};
+    std::atomic<bool> effective_muted_{false};
+    std::atomic<typewriter::AutoMuteReason> auto_mute_reason_{typewriter::AutoMuteReason::None};
     std::atomic<bool> shutdown_requested_{false};
 
     std::atomic<uint64_t> events_received_{0};

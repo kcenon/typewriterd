@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <ServiceManagement/ServiceManagement.h>
 
+#include "platform/macos/macos_l10n.hpp"
 #include "platform/macos/macos_status_bar.hpp"
 
 #include <algorithm>
@@ -23,15 +24,70 @@ struct MacOSStatusBar::Impl {
 
 }  // namespace typewriter::macos
 
+@interface TypewriterVolumeSliderView : NSView
+@property(nonatomic, strong) NSSlider* slider;
+@property(nonatomic, strong) NSTextField* valueLabel;
+@property(nonatomic, copy) void (^onChange)(int);
+- (instancetype)initWithInitialPct:(int)pct title:(NSString*)title;
+@end
+
+@implementation TypewriterVolumeSliderView
+
+- (instancetype)initWithInitialPct:(int)pct title:(NSString*)title {
+    self = [super initWithFrame:NSMakeRect(0, 0, 260, 44)];
+    if (self) {
+        NSTextField* titleField = [NSTextField labelWithString:title];
+        titleField.frame = NSMakeRect(18, 24, 150, 16);
+        titleField.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+        titleField.textColor = [NSColor secondaryLabelColor];
+        [self addSubview:titleField];
+
+        NSTextField* valField =
+            [NSTextField labelWithString:[NSString stringWithFormat:@"%d%%", pct]];
+        valField.frame = NSMakeRect(188, 24, 54, 16);
+        valField.alignment = NSTextAlignmentRight;
+        valField.font = [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightMedium];
+        valField.textColor = [NSColor secondaryLabelColor];
+        [self addSubview:valField];
+        _valueLabel = valField;
+
+        NSSlider* slider = [NSSlider sliderWithValue:pct
+                                            minValue:0.0
+                                            maxValue:100.0
+                                              target:self
+                                              action:@selector(sliderChanged:)];
+        slider.frame = NSMakeRect(18, 2, 224, 20);
+        slider.continuous = YES;
+        [self addSubview:slider];
+        _slider = slider;
+    }
+    return self;
+}
+
+- (void)sliderChanged:(id)sender {
+    (void)sender;
+    const int pct = std::clamp(static_cast<int>(std::lround(self.slider.doubleValue)), 0, 100);
+    self.valueLabel.stringValue = [NSString stringWithFormat:@"%d%%", pct];
+    if (self.onChange) {
+        self.onChange(pct);
+    }
+}
+
+@end
+
 @interface TypewriterStatusMenuDelegate : NSObject <NSMenuDelegate>
 @property(nonatomic, assign) void* implPtr;
 - (void)handleTogglePause:(id)sender;
 - (void)handleSelectPack:(NSMenuItem*)sender;
-- (void)handleSetVolume:(NSMenuItem*)sender;
 - (void)handleTestKey:(NSMenuItem*)sender;
+- (void)handleToggleSpeakerMute:(id)sender;
+- (void)handleToggleMicMute:(id)sender;
+- (void)handleToggleHotkey:(id)sender;
 - (void)handleToggleLoginItem:(id)sender;
 - (void)handleOpenPermissions:(id)sender;
+- (void)handleOpenPreferences:(id)sender;
 - (void)handleReload:(id)sender;
+- (void)handleCheckUpdates:(id)sender;
 - (void)handleQuit:(id)sender;
 @end
 
@@ -45,21 +101,18 @@ NSImage* create_menubar_keycap_image(bool dimmed_with_slash) {
         [stroke_color setStroke];
         [stroke_color setFill];
 
-        // Outer keycap base
         NSBezierPath* outer = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(2.0, 2.5, 14.0, 12.5)
                                                               xRadius:2.6
                                                               yRadius:2.6];
         outer.lineWidth = 1.4;
         [outer stroke];
 
-        // Sculpted top keycap face
         NSBezierPath* inner = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(4.2, 5.2, 9.6, 7.6)
                                                               xRadius:1.6
                                                               yRadius:1.6];
         inner.lineWidth = 1.1;
         [inner stroke];
 
-        // Subtle acoustic wave arc at upper-right
         NSBezierPath* wave1 = [NSBezierPath bezierPath];
         [wave1 appendBezierPathWithArcWithCenter:NSMakePoint(12.8, 12.6)
                                           radius:2.8
@@ -96,7 +149,39 @@ NSString* display_title_for_pack(const std::string& pack) {
     if (pack == "buckling") return @"Buckling Spring (IBM Model M)";
     if (pack == "buckling-dsp") return @"Buckling Spring (Built-in DSP)";
     if (pack == "typewriter") return @"Typewriter (Built-in DSP)";
+    if (pack == "topre") return @"Topre Electro-Capacitive (DSP)";
+    if (pack == "linear") return @"Creamy Linear (DSP)";
+    if (pack == "mx-blue") return @"MX Blue Clicky (DSP)";
     return [NSString stringWithUTF8String:pack.c_str()];
+}
+
+NSString* state_label_for_snapshot(const typewriter::macos::StatusBarSnapshot& snap) {
+    using typewriter::AutoMuteReason;
+    if (!snap.cg_granted) {
+        return typewriter::macos::l10n("state.input_required");
+    }
+    if (snap.secure_input || snap.auto_mute_reason == AutoMuteReason::SecureInput) {
+        return typewriter::macos::l10n("state.secure_input");
+    }
+    if (!snap.enabled) {
+        return typewriter::macos::l10n("state.disabled");
+    }
+    if (snap.paused) {
+        return typewriter::macos::l10n("state.paused");
+    }
+    switch (snap.auto_mute_reason) {
+        case AutoMuteReason::BuiltinSpeaker:
+            return typewriter::macos::l10n("state.builtin_speaker");
+        case AutoMuteReason::MicActive:
+            return typewriter::macos::l10n("state.mic_active");
+        case AutoMuteReason::AppRule:
+            return typewriter::macos::l10n("state.app_rule");
+        case AutoMuteReason::SecureInput:
+            return typewriter::macos::l10n("state.secure_input");
+        case AutoMuteReason::None:
+            break;
+    }
+    return typewriter::macos::l10n("state.active");
 }
 
 }  // namespace
@@ -133,13 +218,6 @@ NSString* display_title_for_pack(const std::string& pack) {
     }
 }
 
-- (void)handleSetVolume:(NSMenuItem*)sender {
-    auto* impl = [self cppImpl];
-    if (impl && impl->actions.set_volume_pct) {
-        impl->actions.set_volume_pct(static_cast<int>(sender.tag));
-    }
-}
-
 - (void)handleTestKey:(NSMenuItem*)sender {
     auto* impl = [self cppImpl];
     if (!impl || !impl->actions.test_key) {
@@ -148,6 +226,30 @@ NSString* display_title_for_pack(const std::string& pack) {
     NSString* cat = sender.representedObject;
     if ([cat isKindOfClass:[NSString class]]) {
         impl->actions.test_key(std::string(cat.UTF8String));
+    }
+}
+
+- (void)handleToggleSpeakerMute:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_mute_on_speaker) {
+        impl->actions.toggle_mute_on_speaker();
+    }
+}
+
+- (void)handleToggleMicMute:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_mute_on_mic) {
+        impl->actions.toggle_mute_on_mic();
+    }
+}
+
+- (void)handleToggleHotkey:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_hotkey) {
+        impl->actions.toggle_hotkey();
     }
 }
 
@@ -180,11 +282,27 @@ NSString* display_title_for_pack(const std::string& pack) {
     }
 }
 
+- (void)handleOpenPreferences:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.open_preferences) {
+        impl->actions.open_preferences();
+    }
+}
+
 - (void)handleReload:(id)sender {
     (void)sender;
     auto* impl = [self cppImpl];
     if (impl && impl->actions.reload_config) {
         impl->actions.reload_config();
+    }
+}
+
+- (void)handleCheckUpdates:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.check_updates) {
+        impl->actions.check_updates();
     }
 }
 
@@ -206,7 +324,9 @@ void MacOSStatusBar::Impl::update_button_appearance() {
     }
     const StatusBarSnapshot snap = actions.get_snapshot ? actions.get_snapshot()
                                                         : StatusBarSnapshot{};
-    const bool muted_or_paused = !snap.enabled || snap.paused || snap.volume_pct == 0;
+    const bool muted_or_paused =
+        !snap.enabled || snap.paused || snap.volume_pct == 0 ||
+        snap.secure_input || snap.auto_mute_reason != AutoMuteReason::None;
     NSStatusBarButton* button = status_item.button;
     if (!button) {
         return;
@@ -214,17 +334,13 @@ void MacOSStatusBar::Impl::update_button_appearance() {
     button.image = create_menubar_keycap_image(muted_or_paused);
     button.appearsDisabled = muted_or_paused || !snap.cg_granted;
 
-    if (!snap.cg_granted) {
-        button.toolTip = @"TypewriterDaemon — Input Monitoring Permission Required";
-    } else if (snap.secure_input) {
-        button.toolTip = @"TypewriterDaemon — Paused by macOS Secure Input";
-    } else if (muted_or_paused) {
-        button.toolTip = @"TypewriterDaemon (Paused)";
-    } else {
-        button.toolTip = [NSString stringWithFormat:@"TypewriterDaemon (%s, %d%%)",
-                                                    snap.active_pack.c_str(),
-                                                    snap.volume_pct];
-    }
+    NSString* state_str = state_label_for_snapshot(snap);
+    const std::string& pack_label =
+        snap.effective_pack.empty() ? snap.active_pack : snap.effective_pack;
+    button.toolTip = [NSString stringWithFormat:@"TypewriterDaemon (%@ - %s, %d%%)",
+                                                state_str,
+                                                pack_label.c_str(),
+                                                snap.volume_pct];
 }
 
 void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
@@ -232,18 +348,8 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     const StatusBarSnapshot snap = actions.get_snapshot ? actions.get_snapshot()
                                                         : StatusBarSnapshot{};
 
-    NSString* state_label = @"Active";
-    if (!snap.cg_granted) {
-        state_label = @"Input Monitoring Required";
-    } else if (snap.secure_input) {
-        state_label = @"Paused (Secure Input)";
-    } else if (!snap.enabled) {
-        state_label = @"Disabled";
-    } else if (snap.paused) {
-        state_label = @"Paused";
-    }
-
-    NSString* header_title = [NSString stringWithFormat:@"TypewriterDaemon %s — %@",
+    NSString* state_label = state_label_for_snapshot(snap);
+    NSString* header_title = [NSString stringWithFormat:@"TypewriterDaemon %s - %@",
                                                         snap.version.c_str(),
                                                         state_label];
     NSMenuItem* header = [[NSMenuItem alloc] initWithTitle:header_title
@@ -253,20 +359,43 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     [menu addItem:header];
 
     NSMenuItem* toggle_item = [[NSMenuItem alloc]
-        initWithTitle:(snap.paused ? @"Resume Sound" : @"Pause Sound")
+        initWithTitle:(snap.paused ? l10n("menu.resume") : l10n("menu.pause"))
                action:@selector(handleTogglePause:)
-        keyEquivalent:@""];
+        keyEquivalent:@"m"];
+    toggle_item.keyEquivalentModifierMask =
+        NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagCommand;
     toggle_item.target = menu_delegate;
     [menu addItem:toggle_item];
 
     [menu addItem:[NSMenuItem separatorItem]];
 
+    // Inline continuous Volume slider view
+    NSMenuItem* vol_slider_item = [[NSMenuItem alloc] initWithTitle:@"VolumeSlider"
+                                                             action:nil
+                                                      keyEquivalent:@""];
+    TypewriterVolumeSliderView* vol_view =
+        [[TypewriterVolumeSliderView alloc] initWithInitialPct:snap.volume_pct
+                                                         title:l10n("menu.volume")];
+    Impl* raw_impl = this;
+    vol_view.onChange = ^(int pct) {
+        if (raw_impl->active.load(std::memory_order_acquire) && raw_impl->actions.set_volume_pct) {
+            raw_impl->actions.set_volume_pct(pct);
+        }
+    };
+    vol_slider_item.view = vol_view;
+    [menu addItem:vol_slider_item];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
     // Sound Pack submenu
-    NSMenuItem* pack_root = [[NSMenuItem alloc] initWithTitle:@"Sound Pack"
+    const std::string& shown_pack =
+        snap.effective_pack.empty() ? snap.active_pack : snap.effective_pack;
+    NSMenuItem* pack_root = [[NSMenuItem alloc] initWithTitle:l10n("menu.pack")
                                                        action:nil
                                                 keyEquivalent:@""];
-    NSMenu* pack_menu = [[NSMenu alloc] initWithTitle:@"Sound Pack"];
-    std::vector<std::string> packs = {"buckling", "buckling-dsp", "typewriter"};
+    NSMenu* pack_menu = [[NSMenu alloc] initWithTitle:l10n("menu.pack")];
+    std::vector<std::string> packs = {
+        "buckling", "buckling-dsp", "typewriter", "topre", "linear", "mx-blue"};
     for (const auto& p : snap.available_packs) {
         if (std::find(packs.begin(), packs.end(), p) == packs.end()) {
             packs.push_back(p);
@@ -278,7 +407,7 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
                                                keyEquivalent:@""];
         item.target = menu_delegate;
         item.representedObject = [NSString stringWithUTF8String:p.c_str()];
-        if (p == snap.active_pack) {
+        if (p == shown_pack) {
             item.state = NSControlStateValueOn;
         }
         [pack_menu addItem:item];
@@ -286,54 +415,64 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     pack_root.submenu = pack_menu;
     [menu addItem:pack_root];
 
-    // Volume submenu
-    NSMenuItem* vol_root = [[NSMenuItem alloc]
-        initWithTitle:[NSString stringWithFormat:@"Volume (%d%%)", snap.volume_pct]
-               action:nil
-        keyEquivalent:@""];
-    NSMenu* vol_menu = [[NSMenu alloc] initWithTitle:@"Volume"];
-    const int presets[] = {100, 80, 60, 40, 20, 0};
-    int closest_preset = presets[0];
-    int best_diff = std::abs(snap.volume_pct - presets[0]);
-    for (int v : presets) {
-        if (std::abs(snap.volume_pct - v) < best_diff) {
-            best_diff = std::abs(snap.volume_pct - v);
-            closest_preset = v;
-        }
-    }
-    for (int v : presets) {
-        NSString* title = (v == 0) ? @"0% (Mute)"
-                                   : [NSString stringWithFormat:@"%d%%", v];
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
-                                                      action:@selector(handleSetVolume:)
+    // Smart Auto-Mute submenu
+    NSMenuItem* smart_root = [[NSMenuItem alloc] initWithTitle:l10n("menu.auto_mute")
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu* smart_menu = [[NSMenu alloc] initWithTitle:l10n("menu.auto_mute")];
+
+    NSMenuItem* spk_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.auto_mute_speaker")
+                                                      action:@selector(handleToggleSpeakerMute:)
                                                keyEquivalent:@""];
-        item.target = menu_delegate;
-        item.tag = v;
-        if (v == closest_preset) {
-            item.state = NSControlStateValueOn;
-        }
-        [vol_menu addItem:item];
+    spk_item.target = menu_delegate;
+    spk_item.state = snap.mute_on_builtin_speaker ? NSControlStateValueOn : NSControlStateValueOff;
+    [smart_menu addItem:spk_item];
+
+    NSMenuItem* mic_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.auto_mute_mic")
+                                                      action:@selector(handleToggleMicMute:)
+                                               keyEquivalent:@""];
+    mic_item.target = menu_delegate;
+    mic_item.state = snap.mute_on_mic_active ? NSControlStateValueOn : NSControlStateValueOff;
+    [smart_menu addItem:mic_item];
+
+    NSMenuItem* key_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.auto_mute_hotkey")
+                                                      action:@selector(handleToggleHotkey:)
+                                               keyEquivalent:@""];
+    key_item.target = menu_delegate;
+    key_item.state = snap.toggle_hotkey_enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [smart_menu addItem:key_item];
+
+    if (!snap.active_app.empty()) {
+        [smart_menu addItem:[NSMenuItem separatorItem]];
+        NSMenuItem* app_info = [[NSMenuItem alloc]
+            initWithTitle:[NSString stringWithFormat:@"%@: %s",
+                                                     l10n("menu.active_app"),
+                                                     snap.active_app.c_str()]
+                   action:nil
+            keyEquivalent:@""];
+        app_info.enabled = NO;
+        [smart_menu addItem:app_info];
     }
-    vol_root.submenu = vol_menu;
-    [menu addItem:vol_root];
+    smart_root.submenu = smart_menu;
+    [menu addItem:smart_root];
 
     // Test Sound submenu
-    NSMenuItem* test_root = [[NSMenuItem alloc] initWithTitle:@"Test Sound"
+    NSMenuItem* test_root = [[NSMenuItem alloc] initWithTitle:l10n("menu.test")
                                                        action:nil
                                                 keyEquivalent:@""];
-    NSMenu* test_menu = [[NSMenu alloc] initWithTitle:@"Test Sound"];
+    NSMenu* test_menu = [[NSMenu alloc] initWithTitle:l10n("menu.test")];
     struct TestChoice {
-        const char* title;
+        const char* lkey;
         const char* category;
     };
     const TestChoice tests[] = {
-        {"Normal Key", "normal"},
-        {"Spacebar", "space"},
-        {"Return", "return"},
+        {"menu.test_normal", "normal"},
+        {"menu.test_space", "space"},
+        {"menu.test_return", "return"},
     };
     for (const auto& t : tests) {
         NSMenuItem* item = [[NSMenuItem alloc]
-            initWithTitle:[NSString stringWithUTF8String:t.title]
+            initWithTitle:l10n(t.lkey)
                    action:@selector(handleTestKey:)
             keyEquivalent:@""];
         item.target = menu_delegate;
@@ -345,12 +484,18 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
 
     [menu addItem:[NSMenuItem separatorItem]];
 
+    NSMenuItem* prefs_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.prefs")
+                                                        action:@selector(handleOpenPreferences:)
+                                                 keyEquivalent:@","];
+    prefs_item.target = menu_delegate;
+    [menu addItem:prefs_item];
+
     if (@available(macOS 13.0, *)) {
         SMAppService* service = [SMAppService mainAppService];
         const SMAppServiceStatus st = service.status;
         NSString* login_title = (st == SMAppServiceStatusRequiresApproval)
-                                    ? @"Launch at Login (Approve in Settings...)"
-                                    : @"Launch at Login";
+                                    ? l10n("menu.login_approve")
+                                    : l10n("menu.login");
         NSMenuItem* login_item = [[NSMenuItem alloc] initWithTitle:login_title
                                                             action:@selector(handleToggleLoginItem:)
                                                      keyEquivalent:@""];
@@ -362,24 +507,29 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     }
 
     NSMenuItem* perm_item = [[NSMenuItem alloc]
-        initWithTitle:(snap.cg_granted ? @"Input Monitoring Settings..."
-                                       : @"Grant Input Monitoring Permission...")
+        initWithTitle:(snap.cg_granted ? l10n("menu.perm_open") : l10n("menu.perm_grant"))
                action:@selector(handleOpenPermissions:)
         keyEquivalent:@""];
     perm_item.target = menu_delegate;
     [menu addItem:perm_item];
 
-    NSMenuItem* reload_item = [[NSMenuItem alloc] initWithTitle:@"Reload Configuration"
+    NSMenuItem* reload_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.reload")
                                                          action:@selector(handleReload:)
                                                   keyEquivalent:@""];
     reload_item.target = menu_delegate;
     [menu addItem:reload_item];
 
+    NSMenuItem* update_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.updates")
+                                                         action:@selector(handleCheckUpdates:)
+                                                  keyEquivalent:@""];
+    update_item.target = menu_delegate;
+    [menu addItem:update_item];
+
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem* quit_item = [[NSMenuItem alloc] initWithTitle:@"Quit TypewriterDaemon"
+    NSMenuItem* quit_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.quit")
                                                        action:@selector(handleQuit:)
-                                                keyEquivalent:@""];
+                                                keyEquivalent:@"q"];
     quit_item.target = menu_delegate;
     [menu addItem:quit_item];
 }

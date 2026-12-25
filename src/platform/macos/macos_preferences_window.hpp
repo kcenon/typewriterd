@@ -1,0 +1,44 @@
+#pragma once
+
+#include "typewriter/core/config.hpp"
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace typewriter::macos {
+
+struct PreferencesSnapshot {
+    std::string version;
+    Config cfg{};
+    std::vector<std::string> available_packs;
+    std::string active_app;
+};
+
+struct PreferencesCallbacks {
+    std::function<void(const Config& next_cfg, bool save_to_disk)> apply_config;
+    std::function<void()> open_packs_folder;
+    std::function<void()> check_updates;
+    std::function<void()> reload_config;
+};
+
+class MacOSPreferencesWindow {
+public:
+    MacOSPreferencesWindow();
+    ~MacOSPreferencesWindow();
+
+    MacOSPreferencesWindow(const MacOSPreferencesWindow&) = delete;
+    MacOSPreferencesWindow& operator=(const MacOSPreferencesWindow&) = delete;
+
+    void show(const PreferencesSnapshot& snapshot, PreferencesCallbacks callbacks);
+    void close();
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
+};
+
+void check_for_updates_async(const std::string& current_version);
+
+}  // namespace typewriter::macos

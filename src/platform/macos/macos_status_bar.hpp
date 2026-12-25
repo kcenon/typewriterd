@@ -1,5 +1,7 @@
 #pragma once
 
+#include "typewriter/core/types.hpp"
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -13,10 +15,18 @@ struct StatusBarSnapshot {
     bool paused = false;
     int volume_pct = 80;
     std::string active_pack;
+    std::string effective_pack;
     std::vector<std::string> available_packs;
     bool cg_granted = false;
     bool hid_granted = false;
     bool secure_input = false;
+    AutoMuteReason auto_mute_reason = AutoMuteReason::None;
+    std::string active_app;
+    bool mute_on_builtin_speaker = false;
+    bool mute_on_mic_active = false;
+    bool toggle_hotkey_enabled = true;
+    bool is_builtin_speaker = false;
+    bool mic_active = false;
 };
 
 struct StatusBarActions {
@@ -25,7 +35,12 @@ struct StatusBarActions {
     std::function<void(int)> set_volume_pct;
     std::function<void(const std::string&)> select_pack;
     std::function<void(const std::string&)> test_key;
+    std::function<void()> toggle_mute_on_speaker;
+    std::function<void()> toggle_mute_on_mic;
+    std::function<void()> toggle_hotkey;
+    std::function<void()> open_preferences;
     std::function<void()> reload_config;
+    std::function<void()> check_updates;
     std::function<void()> quit_app;
 };
 
