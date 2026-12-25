@@ -1,5 +1,6 @@
 #pragma once
 
+#include "typewriter/core/session_stats.hpp"
 #include "typewriter/core/types.hpp"
 
 #include <functional>
@@ -22,9 +23,14 @@ struct StatusBarSnapshot {
     bool secure_input = false;
     AutoMuteReason auto_mute_reason = AutoMuteReason::None;
     std::string active_app;
+    std::string device_name;
     bool mute_on_builtin_speaker = false;
     bool mute_on_mic_active = false;
     bool toggle_hotkey_enabled = true;
+    std::string toggle_hotkey = "ctrl+opt+cmd+m";
+    bool low_cut_enabled = false;
+    bool show_session_stats = true;
+    SessionStatsSnapshot session_stats{};
     bool is_builtin_speaker = false;
     bool mic_active = false;
 };
@@ -38,6 +44,7 @@ struct StatusBarActions {
     std::function<void()> toggle_mute_on_speaker;
     std::function<void()> toggle_mute_on_mic;
     std::function<void()> toggle_hotkey;
+    std::function<void()> toggle_low_cut;
     std::function<void()> open_preferences;
     std::function<void()> reload_config;
     std::function<void()> check_updates;

@@ -24,6 +24,7 @@ void print_help() {
               << "  volume <0-100>       Set master volume percentage\n"
               << "  pack <name>          Switch pack (buckling, buckling-dsp, typewriter, topre, linear, mx-blue, or custom)\n"
               << "  packs                List available built-in and custom packs\n"
+              << "  stats [--reset]      Show or reset in-memory session typing stats\n"
               << "  set <key> <value>    Update config field live and save to config.json\n"
               << "  import-pack <dir> [--name <pack>] [--packs-dir <dir>]\n"
               << "                       Import a Mechvibes or Bucklespring directory into sound packs\n"
@@ -91,7 +92,11 @@ void print_human_status(const typewriter::JsonValue& resp) {
               << ",mic=" << (bool_field(&resp, "mute_on_mic_active") ? "on" : "off") << ")\n"
               << "  realism:      velocity=" << num_field(&resp, "velocity_dynamics")
               << " room_resonance=" << num_field(&resp, "room_resonance")
+              << " low_cut=" << (bool_field(&resp, "low_cut_enabled") ? "on" : "off")
+              << " profiles=" << (bool_field(&resp, "remember_device_profiles") ? "on" : "off")
               << " normalize=" << (bool_field(&resp, "normalize_packs") ? "on" : "off") << "\n"
+              << "  hotkeys:      toggle=" << str_field("toggle_hotkey")
+              << " next_pack=" << str_field("next_pack_hotkey") << "\n"
               << "  permissions:  CG=" << (bool_field(perms, "cg_listen_access") ? "granted" : "missing")
               << " HID=" << (bool_field(perms, "hid_listen_access") ? "granted" : "missing")
               << " SecureInput=" << (bool_field(&resp, "secure_input") ? "ACTIVE" : "inactive") << "\n"
@@ -234,6 +239,10 @@ int main(int argc, char* argv[]) {
         }
         req.emplace("key", std::string(pos[1]));
         req.emplace("value", std::string(pos[2]));
+    } else if (cmd == "stats") {
+        if (pos.size() >= 2 && pos[1] == "--reset") {
+            req.emplace("reset", true);
+        }
     } else if (cmd == "test") {
         req.emplace("category", pos.size() >= 2 ? std::string(pos[1]) : std::string("normal"));
     } else if (cmd != "status" && cmd != "packs" && cmd != "pause" &&
@@ -267,6 +276,24 @@ int main(int argc, char* argv[]) {
 
     if (cmd == "status") {
         print_human_status(resp);
+    } else if (cmd == "stats") {
+        const auto num_or_zero = [&](std::string_view k) -> double {
+            const auto* v = resp.find(k);
+            return (v && v->as_number()) ? *v->as_number() : 0.0;
+        };
+        std::cout << "session keystrokes: "
+                  << static_cast<uint64_t>(num_or_zero("total_keystrokes")) << '\n'
+                  << "current wpm (60s):  " << num_or_zero("current_wpm") << '\n'
+                  << "peak wpm:           " << num_or_zero("peak_wpm") << '\n';
+        if (const auto* pc = resp.find("pack_counts"); pc && pc->as_object() && !pc->as_object()->empty()) {
+            std::cout << "pack usage:";
+            for (const auto& [k, v] : *pc->as_object()) {
+                if (v.as_number()) {
+                    std::cout << ' ' << k << '=' << static_cast<uint64_t>(*v.as_number());
+                }
+            }
+            std::cout << '\n';
+        }
     } else if (cmd == "packs") {
         const auto* eff = resp.find("effective_pack");
         const std::string active = (eff && eff->as_string()) ? *eff->as_string() : "";

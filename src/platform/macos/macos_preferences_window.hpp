@@ -1,10 +1,12 @@
 #pragma once
 
 #include "typewriter/core/config.hpp"
+#include "typewriter/core/session_stats.hpp"
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace typewriter::macos {
@@ -14,6 +16,10 @@ struct PreferencesSnapshot {
     Config cfg{};
     std::vector<std::string> available_packs;
     std::string active_app;
+    std::string current_device_name;
+    std::string current_device_uid;
+    std::vector<std::pair<std::string, std::string>> running_apps;
+    SessionStatsSnapshot stats{};
 };
 
 struct PreferencesCallbacks {
@@ -21,6 +27,8 @@ struct PreferencesCallbacks {
     std::function<void()> open_packs_folder;
     std::function<void()> check_updates;
     std::function<void()> reload_config;
+    std::function<SessionStatsSnapshot()> get_stats;
+    std::function<void()> reset_stats;
 };
 
 class MacOSPreferencesWindow {

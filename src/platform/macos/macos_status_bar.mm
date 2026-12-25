@@ -4,6 +4,7 @@
 
 #include "platform/macos/macos_l10n.hpp"
 #include "platform/macos/macos_status_bar.hpp"
+#include "typewriter/core/hotkey.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -83,6 +84,7 @@ struct MacOSStatusBar::Impl {
 - (void)handleToggleSpeakerMute:(id)sender;
 - (void)handleToggleMicMute:(id)sender;
 - (void)handleToggleHotkey:(id)sender;
+- (void)handleToggleLowCut:(id)sender;
 - (void)handleToggleLoginItem:(id)sender;
 - (void)handleOpenPermissions:(id)sender;
 - (void)handleOpenPreferences:(id)sender;
@@ -253,6 +255,14 @@ NSString* state_label_for_snapshot(const typewriter::macos::StatusBarSnapshot& s
     }
 }
 
+- (void)handleToggleLowCut:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_low_cut) {
+        impl->actions.toggle_low_cut();
+    }
+}
+
 - (void)handleOpenPermissions:(id)sender {
     (void)sender;
     NSURL* url = [NSURL URLWithString:
@@ -358,12 +368,41 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     header.enabled = NO;
     [menu addItem:header];
 
+    if (snap.show_session_stats && snap.session_stats.total_keystrokes > 0) {
+        NSMenuItem* stats_row = [[NSMenuItem alloc]
+            initWithTitle:[NSString stringWithFormat:@"%@: %llu keys | %.0f WPM (peak %.0f)",
+                                                     l10n("menu.session_summary"),
+                                                     static_cast<unsigned long long>(
+                                                         snap.session_stats.total_keystrokes),
+                                                     snap.session_stats.current_wpm,
+                                                     snap.session_stats.peak_wpm]
+                   action:nil
+            keyEquivalent:@""];
+        stats_row.enabled = NO;
+        [menu addItem:stats_row];
+    }
+
+    NSString* pause_key_equiv = @"";
+    NSEventModifierFlags pause_mod_mask = 0;
+    if (snap.toggle_hotkey_enabled) {
+        typewriter::HotkeySpec hk{};
+        if (typewriter::parse_hotkey(snap.toggle_hotkey, hk) && hk.valid()) {
+            if (hk.key.size() == 1) {
+                pause_key_equiv = [NSString stringWithUTF8String:hk.key.c_str()];
+            }
+            if (hk.ctrl) pause_mod_mask |= NSEventModifierFlagControl;
+            if (hk.opt) pause_mod_mask |= NSEventModifierFlagOption;
+            if (hk.cmd) pause_mod_mask |= NSEventModifierFlagCommand;
+            if (hk.shift) pause_mod_mask |= NSEventModifierFlagShift;
+        }
+    }
     NSMenuItem* toggle_item = [[NSMenuItem alloc]
         initWithTitle:(snap.paused ? l10n("menu.resume") : l10n("menu.pause"))
                action:@selector(handleTogglePause:)
-        keyEquivalent:@"m"];
-    toggle_item.keyEquivalentModifierMask =
-        NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagCommand;
+        keyEquivalent:pause_key_equiv];
+    if (pause_key_equiv.length > 0) {
+        toggle_item.keyEquivalentModifierMask = pause_mod_mask;
+    }
     toggle_item.target = menu_delegate;
     [menu addItem:toggle_item];
 
@@ -441,6 +480,22 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     key_item.target = menu_delegate;
     key_item.state = snap.toggle_hotkey_enabled ? NSControlStateValueOn : NSControlStateValueOff;
     [smart_menu addItem:key_item];
+
+    NSMenuItem* lc_item = [[NSMenuItem alloc] initWithTitle:l10n("menu.low_cut")
+                                                     action:@selector(handleToggleLowCut:)
+                                              keyEquivalent:@""];
+    lc_item.target = menu_delegate;
+    lc_item.state = snap.low_cut_enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [smart_menu addItem:lc_item];
+
+    if (!snap.device_name.empty()) {
+        NSMenuItem* dev_info = [[NSMenuItem alloc]
+            initWithTitle:[NSString stringWithUTF8String:snap.device_name.c_str()]
+                   action:nil
+            keyEquivalent:@""];
+        dev_info.enabled = NO;
+        [smart_menu addItem:dev_info];
+    }
 
     if (!snap.active_app.empty()) {
         [smart_menu addItem:[NSMenuItem separatorItem]];
