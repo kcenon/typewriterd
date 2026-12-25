@@ -10,7 +10,7 @@ Low-latency, privacy-preserving macOS background typewriter sound daemon written
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
   - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting and de-clicked voice stealing) and OS key-hold auto-repeat with configurable rate limit.
-- **Zero-dependency built-in DSP typewriter audio + WAV/CAF/AIFF/M4A sound packs**: Works immediately out of the box and supports custom sound packs with automatic fallback.
+- **IBM Model M buckling spring default + custom sound packs**: Defaults to `"buckling"` (automatically loads authentic recorded IBM Model M samples when installed via `scripts/install-buckling-pack.sh`, or falls back seamlessly to the zero-dependency built-in `"buckling-dsp"` synthesizer). Also includes a `"typewriter"` preset and supports custom WAV/CAF/AIFF/M4A sound packs.
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes and action types (`down`/`up`/`repeat`). Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
 
@@ -56,7 +56,9 @@ typewriterctl pause
 typewriterctl resume
 typewriterctl toggle
 typewriterctl volume 75
-typewriterctl pack builtin
+typewriterctl pack buckling
+typewriterctl pack buckling-dsp
+typewriterctl pack typewriter
 typewriterctl reload
 typewriterctl test return
 typewriterctl test bell
@@ -65,21 +67,32 @@ typewriterctl shutdown
 
 Add `--json` to print raw JSON responses or `--socket <path>` to target a custom socket.
 
+### Installing Recorded IBM Model M Buckling Spring Samples
+
+`install-agent.sh` automatically runs `scripts/install-buckling-pack.sh` when `~/.config/typewriterd/packs/buckling/pack.json` is not present. You can also run it directly:
+
+```bash
+./scripts/install-buckling-pack.sh
+typewriterctl pack buckling
+```
+
+This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklespring`](https://github.com/zevv/bucklespring) into `~/.config/typewriterd/packs/buckling/` (those audio files are governed by upstream GPL-2.0, preserved at `~/.config/typewriterd/packs/buckling/LICENSE`). Without external files, `typewriterd` automatically uses the built-in `buckling-dsp` synthesizer.
+
 ## Configuration (`~/.config/typewriterd/config.json`)
 
 ```json
 {
   "volume": 0.8,
-  "pack_name": "builtin",
+  "pack_name": "buckling",
   "packs_dir": "~/.config/typewriterd/packs",
   "enabled": true,
   "key_up_enabled": true,
-  "key_up_gain": 0.35,
+  "key_up_gain": 0.8,
   "auto_repeat_enabled": true,
   "auto_repeat_gain": 0.85,
   "max_repeat_hz": 35,
   "stereo_pan_strength": 0.5,
-  "margin_bell_mode": "at_column",
+  "margin_bell_mode": "off",
   "margin_bell_column": 72,
   "idle_timeout_ms": 5000,
   "preferred_buffer_frames": 128

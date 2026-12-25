@@ -32,6 +32,11 @@ TEST_CASE("Config save load and clamping") {
     std::error_code ec;
     std::filesystem::remove(cfg_path, ec);
 
+    typewriter::Config defaults;
+    REQUIRE(defaults.pack_name == "buckling");
+    REQUIRE(std::abs(defaults.key_up_gain - 0.80f) < 1e-6f);
+    REQUIRE(defaults.margin_bell_mode == typewriter::MarginBellMode::Off);
+
     typewriter::Config cfg;
     cfg.volume = 3.5f;  // should clamp to 1.0
     cfg.pack_name = "vintage";

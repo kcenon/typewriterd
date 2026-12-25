@@ -29,7 +29,7 @@ void clamp_config(Config& cfg) noexcept {
     cfg.idle_timeout_ms = std::clamp(cfg.idle_timeout_ms, 0u, 300000u);
     cfg.preferred_buffer_frames = std::clamp(cfg.preferred_buffer_frames, 32u, 2048u);
     if (cfg.pack_name.empty()) {
-        cfg.pack_name = "builtin";
+        cfg.pack_name = "buckling";
     }
     if (cfg.packs_dir.empty()) {
         cfg.packs_dir = default_packs_dir().string();

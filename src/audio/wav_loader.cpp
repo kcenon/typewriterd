@@ -313,8 +313,8 @@ std::unique_ptr<SoundBank> load_sound_pack(
         pack_name = *n->as_string();
     }
 
-    // Start with synthesized built-in bank so any omitted category falls back cleanly.
-    auto bank = synthesize_builtin_typewriter_bank(target_sr);
+    // Start with synthesized built-in buckling bank so any omitted category falls back cleanly.
+    auto bank = synthesize_builtin_buckling_bank(target_sr);
     auto result = std::make_unique<SoundBank>(pack_name, target_sr);
 
     auto load_one = [&](const std::string& rel_str, SampleBuffer& out) -> bool {

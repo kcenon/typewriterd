@@ -26,6 +26,11 @@ CONFIG_DIR="$HOME/.config/typewriterd"
 
 mkdir -p "$INSTALL_APP_DIR" "$INSTALL_BIN_DIR" "$LAUNCH_AGENTS_DIR" "$LOG_DIR" "$CONFIG_DIR/packs"
 
+if [[ ! -f "$CONFIG_DIR/packs/buckling/pack.json" ]]; then
+    "$SCRIPT_DIR/install-buckling-pack.sh" "$CONFIG_DIR/packs/buckling" \
+        || echo "Warning: failed to download Model M pack; continuing with built-in buckling-dsp fallback"
+fi
+
 rm -rf "$INSTALL_APP_PATH"
 ditto "$SRC_BUNDLE" "$INSTALL_APP_PATH"
 install -m 0755 "$SRC_CTL" "$INSTALL_BIN_DIR/typewriterctl"

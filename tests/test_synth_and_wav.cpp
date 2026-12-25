@@ -56,20 +56,25 @@ void write_custom_wav_24bit(const std::filesystem::path& p, uint32_t sr, size_t 
 
 }  // namespace
 
-TEST_CASE("TypewriterSynth covers all categories with finite bounded audio") {
-    auto bank = typewriter::synthesize_builtin_typewriter_bank(48000.0);
-    for (uint16_t s = 0; s < typewriter::kTotalSoundSlots; ++s) {
-        REQUIRE(bank->raw_variant_count(s) >= 1);
-        const auto* buf = bank->get(s, 0);
-        REQUIRE(buf != nullptr);
-        REQUIRE(!buf->samples.empty());
-        float peak = 0.0f;
-        for (float v : buf->samples) {
-            REQUIRE(std::isfinite(v));
-            peak = std::max(peak, std::abs(v));
+TEST_CASE("Built-in buckling and typewriter synths cover all categories with bounded audio") {
+    for (int mode = 0; mode < 2; ++mode) {
+        auto bank = (mode == 0)
+                        ? typewriter::synthesize_builtin_buckling_bank(48000.0)
+                        : typewriter::synthesize_builtin_typewriter_bank(48000.0);
+        REQUIRE(bank != nullptr);
+        for (uint16_t s = 0; s < typewriter::kTotalSoundSlots; ++s) {
+            REQUIRE(bank->raw_variant_count(s) >= 1);
+            const auto* buf = bank->get(s, 0);
+            REQUIRE(buf != nullptr);
+            REQUIRE(!buf->samples.empty());
+            float peak = 0.0f;
+            for (float v : buf->samples) {
+                REQUIRE(std::isfinite(v));
+                peak = std::max(peak, std::abs(v));
+            }
+            REQUIRE(peak > 0.05f);
+            REQUIRE(peak <= 1.0f);
         }
-        REQUIRE(peak > 0.05f);
-        REQUIRE(peak <= 1.0f);
     }
 }
 

@@ -19,7 +19,7 @@ void print_help() {
               << "  resume               Resume typewriter audio output\n"
               << "  toggle               Toggle paused/active state\n"
               << "  volume <0-100>       Set master volume percentage\n"
-              << "  pack <name|builtin>  Switch active sound pack\n"
+              << "  pack <name>          Switch pack (buckling, buckling-dsp, typewriter, or custom)\n"
               << "  reload               Reload config.json and active sound pack\n"
               << "  test [category]      Trigger synthetic sound (normal, space, return, bell, ...)\n"
               << "  shutdown             Stop the running daemon cleanly\n";

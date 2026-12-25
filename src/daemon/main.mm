@@ -70,14 +70,68 @@ void print_permissions() {
               << "secure_event_input=" << (secure_input ? "active" : "inactive") << '\n';
 }
 
+std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
+    const typewriter::Config& cfg,
+    std::string& err) {
+    if (cfg.pack_name == "buckling-dsp") {
+        return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
+    }
+    if (cfg.pack_name == "typewriter" || cfg.pack_name == "typewriter-dsp") {
+        return typewriter::synthesize_builtin_typewriter_bank(typewriter::kCanonicalSampleRate);
+    }
+
+    const std::filesystem::path packs_root =
+        cfg.packs_dir.empty() ? typewriter::default_packs_dir()
+                              : std::filesystem::path(cfg.packs_dir);
+
+    if (cfg.pack_name.empty() || cfg.pack_name == "buckling" || cfg.pack_name == "builtin") {
+        const std::filesystem::path buckling_dir = packs_root / "buckling";
+        if (std::filesystem::exists(buckling_dir / "pack.json")) {
+            auto loaded = typewriter::load_sound_pack(
+                buckling_dir,
+                typewriter::kCanonicalSampleRate,
+                [](const std::filesystem::path& p,
+                   double sr,
+                   typewriter::SampleBuffer& out,
+                   std::string& dec_err) {
+                    return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+                },
+                err);
+            if (loaded) {
+                return loaded;
+            }
+            std::cerr << "Warning: failed loading buckling pack (" << err
+                      << "); falling back to buckling-dsp\n";
+            err.clear();
+        }
+        return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
+    }
+
+    const std::filesystem::path pack_dir = packs_root / cfg.pack_name;
+    return typewriter::load_sound_pack(
+        pack_dir,
+        typewriter::kCanonicalSampleRate,
+        [](const std::filesystem::path& p,
+           double sr,
+           typewriter::SampleBuffer& out,
+           std::string& dec_err) {
+            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+        },
+        err);
+}
+
 int run_self_test_audio() {
     typewriter::Config cfg;
+    typewriter::clamp_config(cfg);
     cfg.volume = 0.70f;
     cfg.idle_timeout_ms = 1000;
-    cfg.margin_bell_mode = typewriter::MarginBellMode::AtColumn;
-    cfg.margin_bell_column = 28;
+    cfg.margin_bell_mode = typewriter::MarginBellMode::Off;
 
-    auto bank = typewriter::synthesize_builtin_typewriter_bank();
+    std::string bank_err;
+    auto bank = load_bank_for_config(cfg, bank_err);
+    if (!bank) {
+        bank = typewriter::synthesize_builtin_buckling_bank();
+    }
     const auto* bank_ptr = bank.get();
     typewriter::PolyphonicMixer mixer(std::move(bank), cfg.volume);
     typewriter::KeyRouter router(cfg);
@@ -158,28 +212,6 @@ int run_self_test_audio() {
     return 0;
 }
 
-std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
-    const typewriter::Config& cfg,
-    std::string& err) {
-    if (cfg.pack_name == "builtin" || cfg.pack_name.empty()) {
-        return typewriter::synthesize_builtin_typewriter_bank(typewriter::kCanonicalSampleRate);
-    }
-    const std::filesystem::path packs_root =
-        cfg.packs_dir.empty() ? typewriter::default_packs_dir()
-                              : std::filesystem::path(cfg.packs_dir);
-    const std::filesystem::path pack_dir = packs_root / cfg.pack_name;
-    return typewriter::load_sound_pack(
-        pack_dir,
-        typewriter::kCanonicalSampleRate,
-        [](const std::filesystem::path& p,
-           double sr,
-           typewriter::SampleBuffer& out,
-           std::string& dec_err) {
-            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
-        },
-        err);
-}
-
 typewriter::JsonValue make_error_response(const std::string& msg) {
     typewriter::JsonValue::Object obj;
     obj.emplace("ok", false);
@@ -227,13 +259,12 @@ public:
 
         auto bank = load_bank_for_config(cfg_, err);
         if (!bank) {
-            if (cfg_.pack_name != "builtin") {
-                std::cerr << "Warning: failed loading pack '" << cfg_.pack_name
-                          << "' (" << err << "); falling back to builtin synth\n";
-                cfg_.pack_name = "builtin";
-                bank = typewriter::synthesize_builtin_typewriter_bank(
-                    typewriter::kCanonicalSampleRate);
-            } else {
+            std::cerr << "Warning: failed loading pack '" << cfg_.pack_name
+                      << "' (" << err << "); falling back to buckling\n";
+            cfg_.pack_name = "buckling";
+            err.clear();
+            bank = load_bank_for_config(cfg_, err);
+            if (!bank) {
                 return false;
             }
         }

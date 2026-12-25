@@ -10,16 +10,16 @@ namespace typewriter {
 
 struct Config {
     float volume = 0.80f;
-    std::string pack_name = "builtin";
+    std::string pack_name = "buckling";
     std::string packs_dir;
     bool enabled = true;
     bool key_up_enabled = true;
-    float key_up_gain = 0.35f;
+    float key_up_gain = 0.80f;
     bool auto_repeat_enabled = true;
     float auto_repeat_gain = 0.85f;
     float max_repeat_hz = 35.0f;
     float stereo_pan_strength = 0.50f;
-    MarginBellMode margin_bell_mode = MarginBellMode::AtColumn;
+    MarginBellMode margin_bell_mode = MarginBellMode::Off;
     uint32_t margin_bell_column = 72;
     uint32_t idle_timeout_ms = 5000;
     uint32_t preferred_buffer_frames = 128;

@@ -1,6 +1,7 @@
 #include "typewriter/audio/typewriter_synth.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <numbers>
@@ -32,41 +33,35 @@ struct Prng {
 };
 
 struct Biquad {
-    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
-    float a1 = 0.0f, a2 = 0.0f;
-    float z1 = 0.0f, z2 = 0.0f;
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0;
+    double a1 = 0.0, a2 = 0.0;
+    double z1 = 0.0, z2 = 0.0;
 
     void set_bandpass(double sr, double freq_hz, double q) noexcept {
-        const double w0 = 2.0 * std::numbers::pi * freq_hz / sr;
-        const double alpha = std::sin(w0) / (2.0 * q);
+        const double safe_freq = std::clamp(freq_hz, 20.0, sr * 0.45);
+        const double w0 = 2.0 * std::numbers::pi * safe_freq / sr;
+        const double alpha = std::sin(w0) / (2.0 * std::max(0.5, q));
         const double a0 = 1.0 + alpha;
-        b0 = static_cast<float>(alpha / a0);
-        b1 = 0.0f;
-        b2 = static_cast<float>(-alpha / a0);
-        a1 = static_cast<float>((-2.0 * std::cos(w0)) / a0);
-        a2 = static_cast<float>((1.0 - alpha) / a0);
-        z1 = z2 = 0.0f;
+        b0 = alpha / a0;
+        b1 = 0.0;
+        b2 = -alpha / a0;
+        a1 = (-2.0 * std::cos(w0)) / a0;
+        a2 = (1.0 - alpha) / a0;
+        z1 = z2 = 0.0;
     }
 
-    void set_lowpass(double sr, double freq_hz, double q) noexcept {
-        const double w0 = 2.0 * std::numbers::pi * freq_hz / sr;
-        const double cos_w0 = std::cos(w0);
-        const double alpha = std::sin(w0) / (2.0 * q);
-        const double a0 = 1.0 + alpha;
-        b0 = static_cast<float>(((1.0 - cos_w0) * 0.5) / a0);
-        b1 = static_cast<float>((1.0 - cos_w0) / a0);
-        b2 = b0;
-        a1 = static_cast<float>((-2.0 * cos_w0) / a0);
-        a2 = static_cast<float>((1.0 - alpha) / a0);
-        z1 = z2 = 0.0f;
-    }
-
-    float process(float x) noexcept {
-        const float y = b0 * x + z1;
+    float process(double x) noexcept {
+        const double y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
-        return y;
+        return static_cast<float>(y);
     }
+};
+
+struct ResonatorMode {
+    double freq_hz;
+    double q;
+    float weight;
 };
 
 void finalize_buffer(std::vector<float>& buf, double sr, float target_peak) {
@@ -82,12 +77,12 @@ void finalize_buffer(std::vector<float>& buf, double sr, float target_peak) {
         s -= mean;
     }
 
-    const size_t fade_in = std::min<size_t>(buf.size() / 4, static_cast<size_t>(sr * 0.0005));
+    const size_t fade_in = std::min<size_t>(buf.size() / 4, static_cast<size_t>(sr * 0.0003));
     for (size_t i = 0; i < fade_in; ++i) {
         buf[i] *= static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade_in));
     }
 
-    const size_t fade_out = std::min<size_t>(buf.size() / 2, static_cast<size_t>(sr * 0.006));
+    const size_t fade_out = std::min<size_t>(buf.size() / 2, static_cast<size_t>(sr * 0.005));
     for (size_t i = 0; i < fade_out; ++i) {
         const size_t idx = buf.size() - 1 - i;
         buf[idx] *= static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fade_out));
@@ -105,122 +100,245 @@ void finalize_buffer(std::vector<float>& buf, double sr, float target_peak) {
     }
 }
 
-void add_impact_pulse(std::vector<float>& out,
-                      double sr,
-                      size_t offset_frames,
-                      double duration_s,
-                      double metallic_hz,
-                      double platen_hz,
-                      double click_hz,
-                      float amp,
-                      Prng& rng) {
+template <size_t N>
+void add_resonator_impact(std::vector<float>& out,
+                          double sr,
+                          size_t offset_frames,
+                          double duration_s,
+                          double excitation_ms,
+                          double decay_ms,
+                          const std::array<ResonatorMode, N>& modes,
+                          float amp,
+                          Prng& rng) {
     const size_t n = static_cast<size_t>(sr * duration_s);
-    Biquad metal_bp;
-    metal_bp.set_bandpass(sr, metallic_hz, 3.8);
-    Biquad platen_bp;
-    platen_bp.set_bandpass(sr, platen_hz, 2.2);
-    Biquad click_bp;
-    click_bp.set_bandpass(sr, click_hz, 2.5);
+    const size_t exc_frames = std::max<size_t>(
+        2, static_cast<size_t>(sr * (excitation_ms * 0.001)));
+    const double decay_s = std::max(0.001, decay_ms * 0.001);
+
+    std::array<Biquad, N> filters{};
+    for (size_t m = 0; m < N; ++m) {
+        filters[m].set_bandpass(sr, modes[m].freq_hz, modes[m].q);
+    }
 
     for (size_t i = 0; i < n && (offset_frames + i) < out.size(); ++i) {
-        const double t = static_cast<double>(i) / sr;
-        const float noise = rng.next_bipolar();
+        double exc = 0.0;
+        if (i < exc_frames) {
+            const double u = static_cast<double>(i) / static_cast<double>(exc_frames);
+            const double window = std::sin(std::numbers::pi * u);
+            exc = window * (0.45 + 0.55 * static_cast<double>(rng.next_bipolar()));
+        }
 
-        const double env_click = std::exp(-t / 0.0022);
-        const double env_metal = std::exp(-t / 0.0085);
-        const double env_platen = std::exp(-t / 0.0160);
-
-        const double impulse = (i < 6) ? (1.0 - static_cast<double>(i) / 6.0) : 0.0;
-        const float modal_metal = static_cast<float>(
-            std::sin(2.0 * std::numbers::pi * metallic_hz * t) * env_metal * 0.45);
-        const float modal_platen = static_cast<float>(
-            std::sin(2.0 * std::numbers::pi * platen_hz * t) * env_platen * 0.65);
-
-        const float s_click = click_bp.process(noise) * static_cast<float>(env_click) * 1.6f;
-        const float s_metal = metal_bp.process(noise + static_cast<float>(impulse)) *
-                              static_cast<float>(env_metal) * 1.3f;
-        const float s_platen = platen_bp.process(noise + static_cast<float>(impulse * 0.8)) *
-                               static_cast<float>(env_platen) * 1.1f;
-
-        out[offset_frames + i] += amp * (s_click + s_metal + s_platen + modal_metal + modal_platen);
+        const double env = std::exp(-(static_cast<double>(i) / sr) / decay_s);
+        float sum = 0.0f;
+        for (size_t m = 0; m < N; ++m) {
+            sum += filters[m].process(exc) * modes[m].weight;
+        }
+        out[offset_frames + i] += amp * sum * static_cast<float>(env);
     }
 }
 
-SampleBuffer synth_normal_key(double sr, uint32_t variant) {
+// ---------------------------------------------------------------------------
+// IBM Model M Buckling Spring DSP Synthesizer
+// ---------------------------------------------------------------------------
+
+SampleBuffer synth_buckling_normal(double sr, uint32_t variant) {
+    Prng rng{0x4D4F444Du ^ (variant * 0x9E3779B9u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.065), 0.0f);
+
+    const double v = 0.93 + 0.14 * (static_cast<double>(variant) / 7.0);
+    const double jitter = 0.97 + 0.06 * rng.next_unit();
+
+    // 1. Buckling spring snap (sharp, dry, ultra-short excitation)
+    const std::array<ResonatorMode, 3> snap_modes{{
+        {2450.0 * v * jitter, 2.2, 1.0f},
+        {4250.0 * v, 2.4, 0.95f},
+        {6800.0 * jitter, 1.8, 0.65f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.024, 0.45, 5.5, snap_modes, 0.90f, rng);
+
+    // 2. PBT keycap + steel backplate bottom-out clack (+2.2 ms)
+    const std::array<ResonatorMode, 5> body_modes{{
+        {195.0 * (1.03 - 0.06 * variant / 7.0), 1.5, 0.85f},
+        {435.0 * v, 1.8, 0.90f},
+        {940.0 * jitter, 2.1, 0.78f},
+        {1880.0 * v, 2.6, 0.92f},
+        {3220.0 * jitter, 2.2, 0.70f},
+    }};
+    const size_t body_off = static_cast<size_t>(sr * (0.0020 + 0.0005 * rng.next_unit()));
+    add_resonator_impact(buf.samples, sr, body_off, 0.055, 0.95, 10.5, body_modes, 1.10f, rng);
+
+    // 3. Subtle coil-spring ping (-19 dB, tightly damped)
+    const std::array<ResonatorMode, 3> spring_modes{{
+        {2960.0 * v, 15.0, 0.55f},
+        {3680.0 * jitter, 17.0, 0.45f},
+        {5140.0 * v, 14.0, 0.30f},
+    }};
+    const size_t ping_off = static_cast<size_t>(sr * 0.0025);
+    add_resonator_impact(buf.samples, sr, ping_off, 0.045, 0.40, 11.0, spring_modes, 0.11f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.88f);
+    return buf;
+}
+
+SampleBuffer synth_buckling_key_up(double sr, uint32_t variant, bool heavy_modifier) {
+    Prng rng{0x55AA1234u ^ (variant * 0x85EBCA6Bu) ^ (heavy_modifier ? 0x1111u : 0u)};
+    SampleBuffer buf;
+    const double dur = heavy_modifier ? 0.048 : 0.040;
+    buf.samples.assign(static_cast<size_t>(sr * dur), 0.0f);
+
+    const double scale = heavy_modifier ? 0.86 : 1.0 + 0.08 * rng.next_unit();
+    const std::array<ResonatorMode, 4> up_modes{{
+        {340.0 * scale, 1.6, 0.70f},
+        {780.0 * scale, 1.9, 0.80f},
+        {2650.0 * scale, 2.5, 0.85f},
+        {4900.0 * scale, 2.0, 0.55f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, dur - 0.004, 0.65, 7.0, up_modes, 0.85f, rng);
+
+    // Light unbuckle micro-tick
+    const std::array<ResonatorMode, 2> unbuckle{{
+        {3550.0 * scale, 3.0, 0.60f},
+        {5900.0, 2.2, 0.40f},
+    }};
+    add_resonator_impact(
+        buf.samples, sr, static_cast<size_t>(sr * 0.0020), 0.018, 0.35, 4.0, unbuckle, 0.42f, rng);
+
+    finalize_buffer(buf.samples, sr, heavy_modifier ? 0.55f : 0.48f);
+    return buf;
+}
+
+SampleBuffer synth_buckling_space(double sr, uint32_t variant) {
+    Prng rng{0x53504143u ^ (variant * 0x45D9F3Bu)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.095), 0.0f);
+
+    const double jitter = 0.96 + 0.08 * rng.next_unit();
+    const std::array<ResonatorMode, 5> bar_modes{{
+        {125.0 * jitter, 1.4, 0.95f},
+        {245.0 * jitter, 1.7, 1.00f},
+        {540.0 * jitter, 2.0, 0.85f},
+        {1220.0 * jitter, 2.3, 0.72f},
+        {2480.0 * jitter, 2.4, 0.58f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.085, 1.35, 14.0, bar_modes, 1.15f, rng);
+
+    // Center spring snap
+    const std::array<ResonatorMode, 2> snap{{
+        {2250.0 * jitter, 2.4, 0.85f},
+        {3950.0 * jitter, 2.2, 0.65f},
+    }};
+    add_resonator_impact(buf.samples, sr, static_cast<size_t>(sr * 0.0012), 0.025, 0.45, 5.5, snap, 0.75f, rng);
+
+    // Subtle stabilizer wire tick (+6 ms, -12 dB)
+    const std::array<ResonatorMode, 2> stab{{
+        {2800.0, 3.2, 0.65f},
+        {4600.0, 2.5, 0.45f},
+    }};
+    add_resonator_impact(buf.samples, sr, static_cast<size_t>(sr * 0.0060), 0.022, 0.40, 4.5, stab, 0.25f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.92f);
+    return buf;
+}
+
+SampleBuffer synth_buckling_stabilized(double sr, uint32_t variant, double pitch_mul, double dur_s) {
+    Prng rng{0x4D4F4432u ^ (variant * 0x27D4EB2Fu)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * dur_s), 0.0f);
+
+    const double jitter = (0.97 + 0.06 * rng.next_unit()) * pitch_mul;
+    const std::array<ResonatorMode, 5> stab_modes{{
+        {165.0 * jitter, 1.5, 0.90f},
+        {360.0 * jitter, 1.8, 0.95f},
+        {840.0 * jitter, 2.1, 0.78f},
+        {1920.0 * jitter, 2.6, 0.88f},
+        {3550.0 * jitter, 2.3, 0.65f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, dur_s - 0.006, 1.10, 12.0, stab_modes, 1.05f, rng);
+
+    const std::array<ResonatorMode, 3> ping{{
+        {2750.0 * jitter, 14.0, 0.50f},
+        {3520.0 * jitter, 16.0, 0.40f},
+        {4980.0 * jitter, 14.0, 0.25f},
+    }};
+    add_resonator_impact(buf.samples, sr, static_cast<size_t>(sr * 0.0020), 0.042, 0.40, 10.5, ping, 0.11f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.88f);
+    return buf;
+}
+
+SampleBuffer synth_buckling_aux(double sr, uint32_t variant, double pitch_mul) {
+    Prng rng{0x4D4F4433u ^ (variant * 0x2545F491u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.058), 0.0f);
+
+    const double jitter = (0.97 + 0.06 * rng.next_unit()) * pitch_mul;
+    const std::array<ResonatorMode, 4> aux_modes{{
+        {250.0 * jitter, 1.6, 0.72f},
+        {640.0 * jitter, 2.0, 0.75f},
+        {2380.0 * jitter, 2.5, 0.92f},
+        {4650.0 * jitter, 2.1, 0.68f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.050, 0.55, 7.5, aux_modes, 0.95f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.78f);
+    return buf;
+}
+
+// ---------------------------------------------------------------------------
+// Vintage Mechanical Typewriter Preset (non-beepy impulse-resonator DSP)
+// ---------------------------------------------------------------------------
+
+SampleBuffer synth_typewriter_normal(double sr, uint32_t variant) {
     Prng rng{0xA341316Cu ^ (variant * 0x9E3779B9u)};
     SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.075), 0.0f);
+    buf.samples.assign(static_cast<size_t>(sr * 0.072), 0.0f);
 
-    const double v_ratio = 0.90 + 0.22 * (static_cast<double>(variant) / 7.0);
-    const double metal_hz = (2250.0 + 420.0 * rng.next_unit()) * v_ratio;
-    const double platen_hz = (220.0 + 75.0 * rng.next_unit()) * (1.05 - 0.1 * variant / 7.0);
-    const double click_hz = 6400.0 + 1600.0 * rng.next_unit();
-
-    // Linkage pre-click
-    add_impact_pulse(buf.samples, sr, 0, 0.015, metal_hz * 1.35, platen_hz * 1.5, click_hz, 0.30f, rng);
-    // Main typebar strike against platen
-    const size_t strike_off = static_cast<size_t>(sr * (0.0018 + 0.0005 * rng.next_unit()));
-    add_impact_pulse(buf.samples, sr, strike_off, 0.068, metal_hz, platen_hz, click_hz * 0.9, 1.0f, rng);
+    const double v = 0.92 + 0.16 * (static_cast<double>(variant) / 7.0);
+    const std::array<ResonatorMode, 4> platen_modes{{
+        {210.0 * v, 1.8, 0.90f},
+        {520.0 * v, 2.0, 0.75f},
+        {2250.0 * v, 3.2, 0.95f},
+        {5400.0 * v, 2.4, 0.65f},
+    }};
+    // Pre-click + platen strike
+    add_resonator_impact(buf.samples, sr, 0, 0.016, 0.35, 3.5, platen_modes, 0.35f, rng);
+    add_resonator_impact(
+        buf.samples, sr, static_cast<size_t>(sr * 0.0020), 0.064, 0.85, 11.0, platen_modes, 1.0f, rng);
 
     finalize_buffer(buf.samples, sr, 0.85f);
     return buf;
 }
 
-SampleBuffer synth_key_up(double sr, uint32_t variant, bool heavy_modifier) {
-    Prng rng{0x5512AA71u ^ (variant * 0x85EBCA6Bu) ^ (heavy_modifier ? 0x1234u : 0u)};
-    SampleBuffer buf;
-    const double dur = heavy_modifier ? 0.055 : 0.038;
-    buf.samples.assign(static_cast<size_t>(sr * dur), 0.0f);
-
-    const double base_metal = heavy_modifier ? 1500.0 : 3200.0;
-    const double base_platen = heavy_modifier ? 175.0 : 420.0;
-    add_impact_pulse(buf.samples, sr, 0, dur - 0.004,
-                     base_metal + 500.0 * rng.next_unit(),
-                     base_platen + 80.0 * rng.next_unit(),
-                     heavy_modifier ? 4100.0 : 7200.0,
-                     0.8f, rng);
-
-    finalize_buffer(buf.samples, sr, heavy_modifier ? 0.65f : 0.55f);
-    return buf;
-}
-
-SampleBuffer synth_space(double sr, uint32_t variant) {
-    Prng rng{0xC8F12345u ^ (variant * 0x45D9F3Bu)};
-    SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.115), 0.0f);
-
-    add_impact_pulse(buf.samples, sr, 0, 0.095,
-                     1150.0 + 180.0 * rng.next_unit(),
-                     145.0 + 35.0 * rng.next_unit(),
-                     3900.0 + 600.0 * rng.next_unit(),
-                     1.0f, rng);
-    // Stabilizer bar subtle bounce
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.012), 0.045,
-                     1650.0, 210.0, 4800.0, 0.35f, rng);
-
-    finalize_buffer(buf.samples, sr, 0.90f);
-    return buf;
-}
-
-SampleBuffer synth_return(double sr, uint32_t variant) {
+SampleBuffer synth_typewriter_return(double sr, uint32_t variant) {
     Prng rng{0x7719B0D3u ^ (variant * 0x27D4EB2Fu)};
     SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.250), 0.0f);
+    buf.samples.assign(static_cast<size_t>(sr * 0.230), 0.0f);
 
-    // Heavy carriage lever engagement
-    add_impact_pulse(buf.samples, sr, 0, 0.085, 1350.0, 155.0, 3600.0, 1.0f, rng);
-    // Escapement ratchet teeth zip
-    for (int i = 0; i < 6; ++i) {
-        const double off_s = 0.022 + static_cast<double>(i) * 0.023 + 0.003 * rng.next_unit();
-        const float amp = 0.42f * (1.0f - 0.08f * static_cast<float>(i));
-        add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * off_s), 0.035,
-                         2600.0 + 140.0 * i, 310.0, 5800.0, amp, rng);
+    const std::array<ResonatorMode, 4> lever_modes{{
+        {155.0, 1.6, 0.95f},
+        {420.0, 1.9, 0.80f},
+        {1450.0, 2.8, 0.85f},
+        {3400.0, 2.2, 0.55f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.075, 1.2, 12.0, lever_modes, 1.0f, rng);
+
+    for (int i = 0; i < 5; ++i) {
+        const double off_s = 0.025 + static_cast<double>(i) * 0.024 + 0.002 * rng.next_unit();
+        const std::array<ResonatorMode, 3> tooth_modes{{
+            {340.0, 1.8, 0.60f},
+            {2300.0 + 140.0 * i, 3.2, 0.85f},
+            {4800.0, 2.4, 0.50f},
+        }};
+        add_resonator_impact(
+            buf.samples, sr, static_cast<size_t>(sr * off_s), 0.028, 0.40, 4.5,
+            tooth_modes, 0.36f * (1.0f - 0.08f * static_cast<float>(i)), rng);
     }
-    // Carriage stop thud
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.165), 0.070,
-                     980.0, 135.0, 2900.0, 0.78f, rng);
 
-    finalize_buffer(buf.samples, sr, 0.92f);
+    add_resonator_impact(
+        buf.samples, sr, static_cast<size_t>(sr * 0.155), 0.065, 1.1, 11.0, lever_modes, 0.78f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.90f);
     return buf;
 }
 
@@ -251,131 +369,131 @@ SampleBuffer synth_margin_bell(double sr) {
     return buf;
 }
 
-SampleBuffer synth_backspace(double sr, uint32_t variant, bool forward) {
-    Prng rng{0x91827364u ^ (variant * 0x517CC1B7u) ^ (forward ? 0xF0F0u : 0u)};
-    SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.072), 0.0f);
-
-    add_impact_pulse(buf.samples, sr, 0, 0.040,
-                     forward ? 3100.0 : 2850.0,
-                     280.0,
-                     6200.0,
-                     0.85f, rng);
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.011), 0.048,
-                     1950.0, 210.0, 5100.0, 0.65f, rng);
-
-    finalize_buffer(buf.samples, sr, 0.82f);
-    return buf;
-}
-
-SampleBuffer synth_tab(double sr, uint32_t variant) {
-    Prng rng{0x3F2E1D0Cu ^ (variant * 0x1B873593u)};
-    SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.130), 0.0f);
-
-    add_impact_pulse(buf.samples, sr, 0, 0.045, 2400.0, 240.0, 5400.0, 0.75f, rng);
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.022), 0.035, 3100.0, 320.0, 6100.0, 0.40f, rng);
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.048), 0.070, 1750.0, 185.0, 4400.0, 0.88f, rng);
-
-    finalize_buffer(buf.samples, sr, 0.85f);
-    return buf;
-}
-
-SampleBuffer synth_modifier(double sr, uint32_t variant, double pitch_mul) {
-    Prng rng{0x44882211u ^ (variant * 0x6C078965u)};
-    SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.088), 0.0f);
-
-    add_impact_pulse(buf.samples, sr, 0, 0.075,
-                     1480.0 * pitch_mul,
-                     165.0 * pitch_mul,
-                     4200.0 * pitch_mul,
-                     0.92f, rng);
-    add_impact_pulse(buf.samples, sr, static_cast<size_t>(sr * 0.008), 0.040,
-                     2150.0 * pitch_mul, 240.0, 5200.0, 0.45f, rng);
-
-    finalize_buffer(buf.samples, sr, 0.80f);
-    return buf;
-}
-
-SampleBuffer synth_aux(double sr, uint32_t variant, double pitch_mul) {
-    Prng rng{0x88446622u ^ (variant * 0x2545F491u)};
-    SampleBuffer buf;
-    buf.samples.assign(static_cast<size_t>(sr * 0.060), 0.0f);
-
-    add_impact_pulse(buf.samples, sr, 0, 0.052,
-                     2950.0 * pitch_mul + 200.0 * rng.next_unit(),
-                     320.0 * pitch_mul,
-                     6900.0,
-                     0.85f, rng);
-
-    finalize_buffer(buf.samples, sr, 0.72f);
-    return buf;
-}
-
 }  // namespace
 
-std::unique_ptr<SoundBank> synthesize_builtin_typewriter_bank(double sample_rate) {
-    auto bank = std::make_unique<SoundBank>("builtin", sample_rate);
+std::unique_ptr<SoundBank> synthesize_builtin_buckling_bank(double sample_rate) {
+    auto bank = std::make_unique<SoundBank>("buckling-dsp", sample_rate);
 
     for (uint32_t v = 0; v < 8; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
-                         synth_normal_key(sample_rate, v));
+                         synth_buckling_normal(sample_rate, v));
     }
     for (uint32_t v = 0; v < 4; ++v) {
-        bank->add_sample(kSlotKeyUp, synth_key_up(sample_rate, v, false));
-        bank->add_sample(kSlotModifierUp, synth_key_up(sample_rate, v, true));
+        bank->add_sample(kSlotKeyUp, synth_buckling_key_up(sample_rate, v, false));
+        bank->add_sample(kSlotModifierUp, synth_buckling_key_up(sample_rate, v, true));
     }
     for (uint32_t v = 0; v < 3; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Space),
-                         synth_space(sample_rate, v));
+                         synth_buckling_space(sample_rate, v));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Backspace),
-                         synth_backspace(sample_rate, v, false));
+                         synth_buckling_stabilized(sample_rate, v, 1.03, 0.075));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::ForwardDelete),
-                         synth_backspace(sample_rate, v, true));
+                         synth_buckling_stabilized(sample_rate, v, 1.08, 0.070));
     }
     for (uint32_t v = 0; v < 2; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
-                         synth_return(sample_rate, v));
+                         synth_buckling_stabilized(sample_rate, v, 0.94, 0.088));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Tab),
-                         synth_tab(sample_rate, v));
+                         synth_buckling_stabilized(sample_rate, v, 0.98, 0.078));
     }
     bank->add_sample(kSlotMarginBell, synth_margin_bell(sample_rate));
 
-    // Modifiers (Shift/Control/Option/Command/CapsLock/FnGlobe)
     for (uint32_t v = 0; v < 2; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierShift),
-                         synth_modifier(sample_rate, v, 0.96));
+                         synth_buckling_stabilized(sample_rate, v, 0.95, 0.082));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierControl),
-                         synth_modifier(sample_rate, v, 0.90));
+                         synth_buckling_stabilized(sample_rate, v, 0.90, 0.084));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierOption),
-                         synth_modifier(sample_rate, v, 1.02));
+                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.076));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierCommand),
-                         synth_modifier(sample_rate, v, 0.93));
+                         synth_buckling_stabilized(sample_rate, v, 0.93, 0.080));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::CapsLock),
-                         synth_modifier(sample_rate, v, 1.10));
+                         synth_buckling_stabilized(sample_rate, v, 1.04, 0.078));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::FnGlobe),
-                         synth_modifier(sample_rate, v, 1.15));
+                         synth_buckling_aux(sample_rate, v, 1.06));
     }
 
-    // Auxiliary, navigation, function, and media keys
     for (uint32_t v = 0; v < 3; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Escape),
-                         synth_aux(sample_rate, v, 1.12));
+                         synth_buckling_aux(sample_rate, v, 1.08));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Arrow),
-                         synth_aux(sample_rate, v, 0.98));
+                         synth_buckling_aux(sample_rate, v, 0.98));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Navigation),
-                         synth_aux(sample_rate, v, 0.94));
+                         synth_buckling_aux(sample_rate, v, 0.95));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::FunctionKey),
-                         synth_aux(sample_rate, v, 1.06));
+                         synth_buckling_aux(sample_rate, v, 1.04));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaVolume),
-                         synth_aux(sample_rate, v, 1.20));
+                         synth_buckling_aux(sample_rate, v, 1.12));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaBrightness),
-                         synth_aux(sample_rate, v, 1.25));
+                         synth_buckling_aux(sample_rate, v, 1.15));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaPlayback),
-                         synth_aux(sample_rate, v, 1.16));
+                         synth_buckling_aux(sample_rate, v, 1.10));
         bank->add_sample(static_cast<uint16_t>(KeyCategory::SystemAux),
-                         synth_aux(sample_rate, v, 1.08));
+                         synth_buckling_aux(sample_rate, v, 1.05));
+    }
+
+    return bank;
+}
+
+std::unique_ptr<SoundBank> synthesize_builtin_typewriter_bank(double sample_rate) {
+    auto bank = std::make_unique<SoundBank>("typewriter", sample_rate);
+
+    for (uint32_t v = 0; v < 8; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
+                         synth_typewriter_normal(sample_rate, v));
+    }
+    for (uint32_t v = 0; v < 4; ++v) {
+        bank->add_sample(kSlotKeyUp, synth_buckling_key_up(sample_rate, v, false));
+        bank->add_sample(kSlotModifierUp, synth_buckling_key_up(sample_rate, v, true));
+    }
+    for (uint32_t v = 0; v < 3; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Space),
+                         synth_buckling_space(sample_rate, v));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Backspace),
+                         synth_buckling_stabilized(sample_rate, v, 1.06, 0.072));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::ForwardDelete),
+                         synth_buckling_stabilized(sample_rate, v, 1.10, 0.070));
+    }
+    for (uint32_t v = 0; v < 2; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
+                         synth_typewriter_return(sample_rate, v));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Tab),
+                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.090));
+    }
+    bank->add_sample(kSlotMarginBell, synth_margin_bell(sample_rate));
+
+    for (uint32_t v = 0; v < 2; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierShift),
+                         synth_buckling_stabilized(sample_rate, v, 0.94, 0.085));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierControl),
+                         synth_buckling_stabilized(sample_rate, v, 0.89, 0.085));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierOption),
+                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.080));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierCommand),
+                         synth_buckling_stabilized(sample_rate, v, 0.92, 0.082));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::CapsLock),
+                         synth_buckling_stabilized(sample_rate, v, 1.05, 0.080));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::FnGlobe),
+                         synth_buckling_aux(sample_rate, v, 1.08));
+    }
+
+    for (uint32_t v = 0; v < 3; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Escape),
+                         synth_buckling_aux(sample_rate, v, 1.10));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Arrow),
+                         synth_buckling_aux(sample_rate, v, 0.98));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Navigation),
+                         synth_buckling_aux(sample_rate, v, 0.95));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::FunctionKey),
+                         synth_buckling_aux(sample_rate, v, 1.05));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaVolume),
+                         synth_buckling_aux(sample_rate, v, 1.15));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaBrightness),
+                         synth_buckling_aux(sample_rate, v, 1.18));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaPlayback),
+                         synth_buckling_aux(sample_rate, v, 1.12));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::SystemAux),
+                         synth_buckling_aux(sample_rate, v, 1.06));
     }
 
     return bank;
