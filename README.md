@@ -165,3 +165,8 @@ launchctl kickstart -k "gui/$(id -u)/com.kcenon.typewriterd"
 ## macOS Secure Event Input Limitation
 
 When macOS **Secure Event Input** (`EnableSecureEventInput`) is active (for example in password fields, Touch ID prompts, `sudo` prompts, or Terminal's *Secure Keyboard Entry*), the operating system blocks all third-party `CGEventTap` and `IOHIDManager` keyboard callbacks by design. `typewriterd` automatically resets modifier state while Secure Input is active, reports `secure_input: true` in `typewriterctl status`, and resumes sound feedback immediately when normal input focus returns.
+
+## License
+
+- Source code in this repository is licensed under the **MIT License** (see [LICENSE](LICENSE)).
+- The optional recorded IBM Model M WAV pack installed from upstream [`zevv/bucklespring`](https://github.com/zevv/bucklespring) (or bundled inside standard release packages) is governed by the **GNU General Public License v2.0 (GPL-2.0)**; use `./scripts/package-release.sh --dsp-only` for a pure MIT + built-in DSP distribution without external WAV samples.

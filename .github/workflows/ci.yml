@@ -1,0 +1,40 @@
+name: macOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  macos-build-and-test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure Ninja is installed
+        run: command -v ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Validate shell scripts
+        run: bash -n scripts/*.sh packaging/macos/pkg-scripts/postinstall
+
+      - name: Build and test (Debug)
+        run: |
+          cmake --preset macos-debug
+          cmake --build --preset macos-debug
+          ctest --preset macos-debug --output-on-failure
+
+      - name: Build and test (ASan + UBSan)
+        run: |
+          cmake --preset macos-asan
+          cmake --build --preset macos-asan
+          ctest --preset macos-asan --output-on-failure
+
+      - name: Build Universal Release (arm64 + x86_64)
+        run: |
+          cmake --preset macos-universal
+          cmake --build --preset macos-universal
+          lipo -info \
+            build/macos-universal/TypewriterDaemon.app/Contents/MacOS/typewriterd \
+            build/macos-universal/TypewriterDaemon.app/Contents/MacOS/typewriterctl
