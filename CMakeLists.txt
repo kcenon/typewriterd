@@ -53,6 +53,7 @@ add_library(typewriter_platform_macos STATIC
     src/platform/macos/macos_audio_decoder.mm
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
+    src/platform/macos/macos_status_bar.mm
     src/platform/macos/macos_keycode_map.cpp
 )
 
@@ -61,6 +62,7 @@ set_source_files_properties(
     src/platform/macos/macos_audio_decoder.mm
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
+    src/platform/macos/macos_status_bar.mm
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -111,12 +113,16 @@ set_target_properties(typewriterd PROPERTIES
 
 add_custom_command(TARGET typewriterd POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${TYPEWRITERD_BUNDLE_DIR}/Contents/MacOS"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${TYPEWRITERD_BUNDLE_DIR}/Contents/Resources"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${TYPEWRITERD_PLIST_STAGED}"
         "${TYPEWRITERD_BUNDLE_DIR}/Contents/Info.plist"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${TYPEWRITERD_PKGINFO_STAGED}"
         "${TYPEWRITERD_BUNDLE_DIR}/Contents/PkgInfo"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/AppIcon.icns"
+        "${TYPEWRITERD_BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
     COMMENT "Assembling TypewriterDaemon.app bundle metadata"
 )
 

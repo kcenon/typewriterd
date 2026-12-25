@@ -33,6 +33,7 @@ fi
 
 rm -rf "$INSTALL_APP_PATH"
 ditto "$SRC_BUNDLE" "$INSTALL_APP_PATH"
+touch "$INSTALL_APP_PATH"
 install -m 0755 "$SRC_CTL" "$INSTALL_BIN_DIR/typewriterctl"
 
 sed -e "s|@INSTALL_APP_PATH@|$INSTALL_APP_PATH|g" \
