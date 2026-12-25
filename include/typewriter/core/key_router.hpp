@@ -58,6 +58,7 @@ private:
     [[nodiscard]] bool is_duplicate(const KeyEvent& ev) noexcept;
     [[nodiscard]] bool allow_repeat(uint32_t physical_id, uint64_t ts_ns) noexcept;
     [[nodiscard]] uint16_t pick_variant(uint16_t slot, uint16_t variants) noexcept;
+    [[nodiscard]] uint32_t next_u32() noexcept;
     [[nodiscard]] float next_unit_float() noexcept;
 
     template <typename VariantLookupFn>
@@ -79,7 +80,7 @@ private:
     std::array<RepeatEntry, 16> repeat_times_{};
     size_t repeat_cursor_ = 0;
 
-    std::array<uint16_t, kTotalSoundSlots> rr_index_{};
+    std::array<uint16_t, kTotalSoundSlots> last_variant_{};
     uint32_t rng_state_ = 0x9E3779B9u;
     uint32_t column_ = 0;
     uint64_t last_keydown_ns_ = 0;

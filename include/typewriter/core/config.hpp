@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace typewriter {
 
@@ -14,6 +15,9 @@ struct DeviceAudioProfile {
     float volume = 0.80f;
     float room_resonance = 0.15f;
     bool low_cut_enabled = false;
+    std::string pack_name;
+    float pitch_semitones = 0.0f;
+    float tone_tilt = 0.0f;
 };
 
 struct Config {
@@ -29,6 +33,8 @@ struct Config {
     float stereo_pan_strength = 0.50f;
     float velocity_dynamics = 0.25f;
     float room_resonance = 0.15f;
+    float pitch_semitones = 0.0f;
+    float tone_tilt = 0.0f;
     bool low_cut_enabled = false;
     bool media_boost_enabled = true;
     float media_boost_db = 12.0f;
@@ -46,6 +52,7 @@ struct Config {
     uint32_t preferred_buffer_frames = 128;
     std::map<std::string, std::string> app_rules;
     std::map<std::string, DeviceAudioProfile> device_profiles;
+    std::vector<std::string> favorite_packs;
 };
 
 void clamp_config(Config& cfg) noexcept;

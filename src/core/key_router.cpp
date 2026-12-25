@@ -8,6 +8,7 @@ namespace typewriter {
 KeyRouter::KeyRouter(const Config& cfg) : cfg_(cfg), pending_cfg_(cfg) {
     clamp_config(cfg_);
     clamp_config(pending_cfg_);
+    last_variant_.fill(0xFFFFu);
     for (auto& c : slot_counts_) {
         c.store(0, std::memory_order_relaxed);
     }
@@ -47,26 +48,38 @@ void KeyRouter::request_reset() noexcept {
 void KeyRouter::reset_state() noexcept {
     recent_.fill(DedupEntry{});
     repeat_times_.fill(RepeatEntry{});
+    last_variant_.fill(0xFFFFu);
     column_ = 0;
     last_keydown_ns_ = 0;
 }
 
-float KeyRouter::next_unit_float() noexcept {
+uint32_t KeyRouter::next_u32() noexcept {
     uint32_t x = rng_state_;
     x ^= x << 13;
     x ^= x >> 17;
     x ^= x << 5;
     rng_state_ = x ? x : 0xA341316Cu;
-    return static_cast<float>(rng_state_ >> 8) / 16777216.0f;
+    return rng_state_;
+}
+
+float KeyRouter::next_unit_float() noexcept {
+    return static_cast<float>(next_u32() >> 8) / 16777216.0f;
 }
 
 uint16_t KeyRouter::pick_variant(uint16_t slot, uint16_t variants) noexcept {
     if (variants <= 1 || slot >= kTotalSoundSlots) {
         return 0;
     }
-    const uint16_t idx = rr_index_[slot];
-    rr_index_[slot] = static_cast<uint16_t>((idx + 1) % variants);
-    return idx % variants;
+    const uint16_t prev = last_variant_[slot];
+    if (prev >= variants) {
+        const uint16_t idx = static_cast<uint16_t>(next_u32() % variants);
+        last_variant_[slot] = idx;
+        return idx;
+    }
+    const uint16_t step = static_cast<uint16_t>(1u + (next_u32() % (variants - 1u)));
+    const uint16_t idx = static_cast<uint16_t>((prev + step) % variants);
+    last_variant_[slot] = idx;
+    return idx;
 }
 
 bool KeyRouter::is_duplicate(const KeyEvent& ev) noexcept {
@@ -125,6 +138,10 @@ size_t KeyRouter::route_impl(const KeyEvent& ev,
     }
 
     const float pan = std::clamp(ev.pan_hint, -1.0f, 1.0f) * cfg_.stereo_pan_strength;
+    const float global_pitch =
+        (std::abs(cfg_.pitch_semitones) > 0.001f)
+            ? std::pow(2.0f, cfg_.pitch_semitones / 12.0f)
+            : 1.0f;
     const float pitch_jitter = 0.975f + 0.050f * next_unit_float();
     const float gain_jitter = 0.960f + 0.080f * next_unit_float();
 
@@ -145,7 +162,7 @@ size_t KeyRouter::route_impl(const KeyEvent& ev,
             up_slot,
             pick_variant(up_slot, count),
             cfg_.key_up_gain * gain_jitter,
-            pitch_jitter,
+            pitch_jitter * global_pitch,
             pan,
         };
         return 1;
@@ -181,7 +198,7 @@ size_t KeyRouter::route_impl(const KeyEvent& ev,
             slot,
             pick_variant(slot, variants),
             base_gain * gain_jitter,
-            pitch_jitter * dynamic_pitch,
+            pitch_jitter * dynamic_pitch * global_pitch,
             pan,
         };
     }
