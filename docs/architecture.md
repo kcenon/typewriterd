@@ -11,19 +11,21 @@ A single high-priority `CFRunLoop` (`QOS_CLASS_USER_INTERACTIVE`) listens passiv
 | Key / Signal Group | Primary Source | Notes |
 | --- | --- | --- |
 | Typing keys, Space, Return, Backspace, Tab, Escape, Arrows | `CGEventTap` (`.listenOnly`) | Passive listener; never injects delays or drops OS keystrokes |
+| Global toggle hotkey (`Ctrl+Opt+Cmd+M`) | `CGEventTap` | Toggles manual pause without emitting keypress audio |
 | Shift, Control, Option, Command (L/R) | `CGEventTap` (`kCGEventFlagsChanged`) | Tracks simultaneous modifier bitmasks accurately across multi-key holds |
 | Caps Lock (including fast IME switching taps) | `CGEventTap` + `IOHIDManager` | `IOHIDManager` captures short Caps Lock taps omitted by some apps |
 | Fn / Globe, Volume, Brightness, Playback (`NX_SYSDEFINED`) | `IOHIDManager` (`kIOHIDOptionsTypeNone`) + `CGEventTap` | Handles AppleVendorTopCase Fn (`0xFF/0x03`), Consumer Globe (`0x0C/0x029D`), and media keys |
-| Secure Password Fields | 500 ms timer (`IsSecureEventInputEnabled()`) | Automatically mutes keystroke audio whenever Secure Event Input is active |
+| Secure Password Fields | 500 ms timer (`IsSecureEventInputEnabled()`) + hot-path check | Automatically mutes keystroke audio whenever Secure Event Input is active |
 
-### Deduplication & Routing (`KeyRouter`)
+### Deduplication, Cadence Velocity & Routing (`KeyRouter`)
 
 Because both `CGEventTap` and `IOHIDManager` can observe the same physical keypress within a few milliseconds:
 
 1. Platform adapters map both CG virtual keycodes and HID usage pages/usages onto aligned `physical_id` values (`src/platform/macos/macos_keycode_map.cpp`).
 2. `KeyRouter` applies a **15 ms deduplication window** (`kDedupWindowNs`) per `(physical_id, action)` so dual-reported presses trigger once.
-3. Repeated hold events follow `auto_repeat_enabled`, `auto_repeat_gain`, and `max_repeat_hz` rate limiting.
-4. Variant selection avoids the "machine-gun effect" using round-robin sample rotation plus subtle pitch jitter (`+/-3%`), while `stereo_pan_strength` pans keys across left/right output channels based on physical keyboard column.
+3. Inter-keystroke cadence dynamics (`velocity_dynamics`) measure `dt_ms` between keydowns to modulate gain and subtle pitch brightness naturally at faster typing cadences.
+4. Repeated hold events follow `auto_repeat_enabled`, `auto_repeat_gain`, and `max_repeat_hz` rate limiting.
+5. Variant selection avoids the "machine-gun effect" using round-robin sample rotation plus subtle pitch/gain jitter, while `stereo_pan_strength` pans keys across left/right output channels based on physical keyboard column.
 
 ## 2. Wait-Free Ring Bridge
 
@@ -38,20 +40,26 @@ Because both `CGEventTap` and `IOHIDManager` can observe the same physical keypr
 `MacOSAudioBackend` configures an AudioUnit (`kAudioUnitSubType_DefaultOutput`) outputting non-interleaved Float32 stereo directly to the active default HAL device:
 
 - **64-voice polyphonic mixer (`PolyphonicMixer`)**: Linear fractional resampling adapts samples smoothly on rate changes or pitch jitter.
+- **RT-safe stereo early reflection (`room_resonance`)**: A preallocated 4096-frame stereo delay ring (`std::array<float, 4096>`) synthesizes three prime-spaced early desk reflections (~3.1 ms, 6.7 ms, 11.3 ms scaled by sample rate) with one-pole damping and clean silent-tail detection.
 - **De-clicked voice stealing**: When all 64 voices are saturated, the oldest voice hands off cleanly via short linear residual crossfade attenuation rather than truncating abruptly.
 - **Bounded soft limiting**: Summed stereo output passes through `tanhf(scaled * 0.9f)` so intense multi-key bursts stay bounded without digital clipping.
 - **Wait-free sound bank swapping**: Changing sound packs publishes an immutable `SoundBank` via atomic pointer store and reclaims retired banks safely using `render_epoch_` coordination after the render thread advances.
 
-## 4. Lifecycle, Power & IPC (`Threads 3 & 4`)
+## 4. Lifecycle, Smart Auto-Mute Context, Hot-Reload & UI (`Threads 3 & 4`)
 
-- **Auto-Idle AudioUnit Suspension**: The RT callback tracks consecutive silent buffers; when silence exceeds `idle_timeout_ms` (default `15000 ms`), a non-blocking pipe wakes the Audio Lifecycle thread to call `AudioOutputUnitStop()`, lowering idle CPU usage near zero. On the next trigger, `reset_silent_frames()` and a non-blocking wake byte restart output immediately.
-- **HAL Hot-Swap Listeners**: Changing output routes (Speakers, Headphones, USB DAC, AirPods) or hardware sample rates automatically re-resamples active sound packs and rebinds the AudioUnit stream format.
-- **Sleep / Wake Integration**: `MacOSPowerMonitor` observes `NSWorkspaceWillSleepNotification` and `NSWorkspaceDidWakeNotification` to clear lingering voices and resynchronize audio output on wake.
-- **Singleton & Control Socket**: An `flock` lock file and POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/` prevent duplicate daemons and power `typewriterctl` commands.
+- **Auto-Idle AudioUnit Suspension**: The RT callback tracks consecutive silent frames (including reflection decay); when silence exceeds `idle_timeout_ms` (default `15000 ms`), a non-blocking pipe wakes the Audio Lifecycle thread to call `AudioOutputUnitStop()`, lowering idle CPU usage near zero. On the next trigger, `reset_silent_frames()` and a non-blocking wake byte restart output immediately.
+- **Built-in Speaker & Active Mic Detection**:
+  - `MacOSAudioBackend` queries CoreAudio `kAudioDevicePropertyTransportType` and `kAudioDevicePropertyDataSource` (`ispk` `0x6973706B` vs `hdpn` `0x6864706E`) with HAL property listeners so detaching headphones immediately notifies the daemon (`mute_on_builtin_speaker`).
+  - `MacOSContextMonitor` enumerates CoreAudio input devices (`kAudioDevicePropertyScopeInput`) and listens to `kAudioDevicePropertyDeviceIsRunningSomewhere` so active voice/video calls automatically mute playback (`mute_on_mic_active`).
+- **Privacy-Preserving Per-App Rules & Hot-Reload**:
+  - `MacOSContextMonitor` observes `NSWorkspaceDidActivateApplicationNotification`, inspecting **only** `bundleIdentifier` to evaluate `app_rules` (either muting or temporarily switching `effective_pack_` without mutating saved defaults).
+  - `MacOSConfigWatcher` watches the config parent directory via `DISPATCH_SOURCE_TYPE_VNODE` (250 ms debounce, self-save suppression) so external `config.json` edits apply live.
+- **Localized UI & Power Hooks**: Main `NSApplication` runloop drives the localized (`EN`/`KO`) `NSStatusItem` volume-slider menu, programmatic `MacOSPreferencesWindow`, explicit-click GitHub release check, `SMAppService` Launch at Login, and `NSWorkspaceWillSleep`/`DidWake` power hooks.
+- **Singleton & Control Socket**: An `flock` lock file and POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/` prevent duplicate daemons and power `typewriterctl` commands (`status`, `packs`, `set`, `import-pack`, `pack`, `volume`, `reload`, `shutdown`).
 
 ## Privacy Guarantees
 
-- Inspects hardware keycodes and action states (`down` / `up` / `repeat`) only.
-- Never calls `UCKeyTranslate`, IME composition APIs, or accessibility text readers.
+- Inspects hardware keycodes, action states (`down` / `up` / `repeat`), and frontmost application bundle identifiers only.
+- Never calls `UCKeyTranslate`, IME composition APIs, window-title readers, or accessibility text APIs.
 - Never writes typed keystrokes, timings, or key categories to disk.
 - Opens `CGEventTap` with `.listenOnly` and `IOHIDManager` with `kIOHIDOptionsTypeNone` (non-seizing).

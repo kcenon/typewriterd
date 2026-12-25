@@ -48,6 +48,7 @@ void KeyRouter::reset_state() noexcept {
     recent_.fill(DedupEntry{});
     repeat_times_.fill(RepeatEntry{});
     column_ = 0;
+    last_keydown_ns_ = 0;
 }
 
 float KeyRouter::next_unit_float() noexcept {
@@ -151,11 +152,25 @@ size_t KeyRouter::route_impl(const KeyEvent& ev,
     }
 
     float base_gain = 1.0f;
+    float dynamic_pitch = 1.0f;
     if (ev.action == KeyAction::Repeat) {
         if (!cfg_.auto_repeat_enabled || !allow_repeat(ev.physical_id, ev.timestamp_ns)) {
             return 0;
         }
         base_gain = cfg_.auto_repeat_gain;
+    } else if (ev.action == KeyAction::Down &&
+               ev.source != InputSource::Synthetic &&
+               cfg_.velocity_dynamics > 0.0f) {
+        if (last_keydown_ns_ > 0 && ev.timestamp_ns > last_keydown_ns_) {
+            const double dt_ms =
+                static_cast<double>(ev.timestamp_ns - last_keydown_ns_) * 1e-6;
+            // Faster keystroke cadence boosts snap presence within natural mechanical bounds.
+            const double tempo = std::clamp((180.0 - dt_ms) / 135.0, 0.0, 1.0);
+            const float centered = static_cast<float>(tempo - 0.35);
+            base_gain *= (1.0f + cfg_.velocity_dynamics * centered * 0.14f);
+            dynamic_pitch = 1.0f + cfg_.velocity_dynamics * centered * 0.025f;
+        }
+        last_keydown_ns_ = ev.timestamp_ns;
     }
 
     size_t emitted = 0;
@@ -166,7 +181,7 @@ size_t KeyRouter::route_impl(const KeyEvent& ev,
             slot,
             pick_variant(slot, variants),
             base_gain * gain_jitter,
-            pitch_jitter,
+            pitch_jitter * dynamic_pitch,
             pan,
         };
     }

@@ -82,6 +82,7 @@ private:
     std::array<uint16_t, kTotalSoundSlots> rr_index_{};
     uint32_t rng_state_ = 0x9E3779B9u;
     uint32_t column_ = 0;
+    uint64_t last_keydown_ns_ = 0;
     std::atomic<uint64_t> deduped_count_{0};
 };
 

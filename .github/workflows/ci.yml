@@ -7,7 +7,67 @@ on:
     branches: [main]
 
 jobs:
+  docs-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate shell scripts
+        run: bash -n scripts/*.sh packaging/macos/pkg-scripts/postinstall
+
+      - name: Validate ASCII and Markdown links
+        run: |
+          python3 -c '
+          import glob, os, re
+          files = ["README.md"] + sorted(glob.glob("docs/*.md")) + ["scripts/render-docs-images.swift"]
+          files += sorted(glob.glob("include/**/*", recursive=True) + glob.glob("src/**/*", recursive=True) + glob.glob("tests/**/*", recursive=True))
+          for fn in files:
+              if not os.path.isfile(fn):
+                  continue
+              txt = open(fn, "r", encoding="utf-8").read()
+              non_ascii = [(i+1, ch) for i, ch in enumerate(txt) if ord(ch) > 127]
+              assert not non_ascii, f"Non-ASCII in {fn}: {non_ascii[:5]}"
+              if fn.endswith(".md"):
+                  for m in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", txt):
+                      t = m.group(1)
+                      if t.startswith("http") or t.startswith("#"):
+                          continue
+                      p = os.path.normpath(os.path.join(os.path.dirname(fn), t))
+                      assert os.path.exists(p), f"Broken link in {fn}: {t} -> {p}"
+          print("Docs, ASCII, and links OK")
+          '
+
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags origin "${{ github.base_ref }}" || true
+          CHANGED="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" 2>/dev/null || git diff --name-only HEAD~1 HEAD)"
+          echo "Changed files:"
+          echo "$CHANGED"
+          if echo "$CHANGED" | grep -qE '^(src/|include/|tests/|CMakeLists\.txt|CMakePresets\.json|packaging/|scripts/[^/]+\.sh|\.github/workflows/ci\.yml)'; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   macos-build-and-test:
+    needs: [detect-changes]
+    if: github.event_name == 'push' || needs.detect-changes.outputs.code_changed == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout

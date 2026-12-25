@@ -13,6 +13,7 @@ struct AudioRenderHooks {
     uint64_t (*silent_frames)(void* context) noexcept = nullptr;
     void (*reset_silent_frames)(void* context) noexcept = nullptr;
     void (*on_sample_rate)(void* context, double sample_rate) noexcept = nullptr;
+    void (*on_device_changed)(void* context, const AudioDeviceInfo& info) = nullptr;
 };
 
 class IAudioBackend {

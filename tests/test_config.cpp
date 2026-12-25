@@ -40,6 +40,15 @@ TEST_CASE("Config save load and clamping") {
     typewriter::Config cfg;
     cfg.volume = 3.5f;  // should clamp to 1.0
     cfg.pack_name = "vintage";
+    cfg.velocity_dynamics = 2.0f;  // clamps to 1.0
+    cfg.room_resonance = -0.5f;    // clamps to 0.0
+    cfg.normalize_packs = false;
+    cfg.mute_on_builtin_speaker = true;
+    cfg.mute_on_mic_active = true;
+    cfg.toggle_hotkey_enabled = false;
+    cfg.app_rules["us.zoom.xos"] = "mute";
+    cfg.app_rules["com.apple.*"] = "topre";
+    cfg.app_rules["com.apple.Terminal"] = "buckling";
     cfg.margin_bell_mode = typewriter::MarginBellMode::OnReturn;
     cfg.margin_bell_column = 1000;  // should clamp to 240
     cfg.idle_timeout_ms = 2500;
@@ -51,9 +60,24 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(typewriter::load_config_file(cfg_path, loaded, err));
     REQUIRE(std::abs(loaded.volume - 1.0f) < 1e-6f);
     REQUIRE(loaded.pack_name == "vintage");
+    REQUIRE(std::abs(loaded.velocity_dynamics - 1.0f) < 1e-6f);
+    REQUIRE(std::abs(loaded.room_resonance - 0.0f) < 1e-6f);
+    REQUIRE(loaded.normalize_packs == false);
+    REQUIRE(loaded.mute_on_builtin_speaker == true);
+    REQUIRE(loaded.mute_on_mic_active == true);
+    REQUIRE(loaded.toggle_hotkey_enabled == false);
     REQUIRE(loaded.margin_bell_mode == typewriter::MarginBellMode::OnReturn);
     REQUIRE(loaded.margin_bell_column == 240u);
     REQUIRE(loaded.idle_timeout_ms == 2500u);
+
+    std::string match;
+    REQUIRE(typewriter::evaluate_app_rule(loaded.app_rules, "us.zoom.xos", match));
+    REQUIRE(match == "mute");
+    REQUIRE(typewriter::evaluate_app_rule(loaded.app_rules, "com.apple.Terminal", match));
+    REQUIRE(match == "buckling");
+    REQUIRE(typewriter::evaluate_app_rule(loaded.app_rules, "com.apple.Notes", match));
+    REQUIRE(match == "topre");
+    REQUIRE(!typewriter::evaluate_app_rule(loaded.app_rules, "org.mozilla.firefox", match));
 
     std::filesystem::remove(cfg_path, ec);
 }

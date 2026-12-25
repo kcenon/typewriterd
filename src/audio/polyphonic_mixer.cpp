@@ -136,6 +136,12 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     }
 
     const float target_g = target_gain_.load(std::memory_order_relaxed);
+    const float res = std::clamp(room_resonance_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const bool use_reflection = (res > 0.001f);
+    constexpr size_t kMask = kReflDelaySize - 1;
+    const size_t d1 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0031), 1, kMask);
+    const size_t d2 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0067), 1, kMask);
+    const size_t d3 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0113), 1, kMask);
     bool any_active = (std::abs(residual_l_) > 1e-6f || std::abs(residual_r_) > 1e-6f);
 
     for (uint32_t f = 0; f < frames; ++f) {
@@ -174,6 +180,33 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
             }
         }
 
+        if (use_reflection) {
+            const float t1_l = refl_buf_l_[(refl_write_ - d1) & kMask];
+            const float t1_r = refl_buf_r_[(refl_write_ - d1) & kMask];
+            const float t2_l = refl_buf_l_[(refl_write_ - d2) & kMask];
+            const float t2_r = refl_buf_r_[(refl_write_ - d2) & kMask];
+            const float t3_l = refl_buf_l_[(refl_write_ - d3) & kMask];
+            const float t3_r = refl_buf_r_[(refl_write_ - d3) & kMask];
+
+            const float raw_wet_l = 0.44f * t1_l + 0.30f * t2_r + 0.20f * t3_l;
+            const float raw_wet_r = 0.44f * t1_r + 0.30f * t2_l + 0.20f * t3_r;
+            refl_lp_l_ += 0.35f * (raw_wet_l - refl_lp_l_);
+            refl_lp_r_ += 0.35f * (raw_wet_r - refl_lp_r_);
+            if (std::abs(refl_lp_l_) < 1e-8f) refl_lp_l_ = 0.0f;
+            if (std::abs(refl_lp_r_) < 1e-8f) refl_lp_r_ = 0.0f;
+
+            refl_buf_l_[refl_write_] = mix_l;
+            refl_buf_r_[refl_write_] = mix_r;
+            refl_write_ = (refl_write_ + 1) & kMask;
+
+            const float wet_scale = res * 0.40f;
+            mix_l += refl_lp_l_ * wet_scale;
+            mix_r += refl_lp_r_ * wet_scale;
+            if (std::abs(refl_lp_l_) > 1e-5f || std::abs(refl_lp_r_) > 1e-5f) {
+                any_active = true;
+            }
+        }
+
         const float scaled_l = mix_l * current_gain_;
         const float scaled_r = mix_r * current_gain_;
 
@@ -186,6 +219,8 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     } else {
         residual_l_ = 0.0f;
         residual_r_ = 0.0f;
+        refl_lp_l_ = 0.0f;
+        refl_lp_r_ = 0.0f;
         silent_frames_.fetch_add(frames, std::memory_order_relaxed);
     }
 
@@ -217,6 +252,14 @@ void PolyphonicMixer::set_master_gain(float gain) noexcept {
 
 float PolyphonicMixer::master_gain() const noexcept {
     return target_gain_.load(std::memory_order_relaxed);
+}
+
+void PolyphonicMixer::set_room_resonance(float amount) noexcept {
+    room_resonance_.store(std::clamp(amount, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+float PolyphonicMixer::room_resonance() const noexcept {
+    return room_resonance_.load(std::memory_order_relaxed);
 }
 
 void PolyphonicMixer::set_output_sample_rate(double sample_rate) noexcept {

@@ -280,13 +280,13 @@ func renderBanner(cfg: RenderConfig, outPath: String) {
         let textW: CGFloat = 820
         var bx = textX
         bx += drawBadge("MACOS AUDIO DAEMON", x: bx, yTop: 72, canvasH: h, accent: Palette.teal, fontSize: 12) + 10
-        bx += drawBadge("v0.1.0", x: bx, yTop: 72, canvasH: h, accent: Palette.amber, fontSize: 12) + 10
+        bx += drawBadge("v0.2.0", x: bx, yTop: 72, canvasH: h, accent: Palette.amber, fontSize: 12) + 10
         _ = drawBadge("Universal arm64 + x86_64", x: bx, yTop: 72, canvasH: h, accent: Palette.blue, fontSize: 12)
 
         drawText("typewriterd", x: textX, yTop: 118, w: textW, h: 78,
                  canvasH: h, font: sysFont(64, .bold), color: Palette.textPrimary)
 
-        drawText("Low-latency, privacy-preserving IBM Model M & mechanical keystroke audio daemon for macOS.",
+        drawText("Context-aware, low-latency IBM Model M & mechanical keystroke audio daemon for macOS.",
                  x: textX, yTop: 204, w: 790, h: 64,
                  canvasH: h, font: sysFont(21, .medium), color: Palette.textSecondary, lineSpacing: 4)
 
@@ -294,10 +294,10 @@ func renderBanner(cfg: RenderConfig, outPath: String) {
         var px = textX
         let pillY: CGFloat = 294
         let pills: [(String, NSColor)] = [
-            ("Wait-Free SPSC + RT CoreAudio", Palette.amber),
-            ("CGEventTap + IOHIDManager", Palette.teal),
-            ("Auto-Idle <0.1% CPU", Palette.green),
-            ("Zero Character Logging", Palette.purple)
+            ("6 Switch Presets + Normalization", Palette.amber),
+            ("Smart Auto-Mute (Speaker/Mic/App)", Palette.teal),
+            ("Wait-Free SPSC + Room Resonance", Palette.green),
+            ("Preferences UI + KO/EN + Zero Logs", Palette.purple)
         ]
         for (idx, item) in pills.enumerated() {
             let yOff: CGFloat = idx < 2 ? pillY : pillY + 42
@@ -353,12 +353,12 @@ func renderArchitecture(outPath: String) {
                    body: "Captures CapsLock (0x39), Fn/Globe (0x029D),\nand Consumer media keys missed by CG taps.",
                    x: col1X + 16, yTop: col1Y + 132, w: col1W - 32, h: 74, canvasH: h, accent: Palette.teal)
 
-        drawSubBox(title: "KeyRouter + 15 ms Cross-Source Dedup",
-                   body: "Merges CG + HID IDs, limits auto-repeat Hz,\napplies round-robin pitch jitter, pan, margin bell.",
+        drawSubBox(title: "KeyRouter + 15 ms Dedup + Velocity",
+                   body: "Merges CG + HID IDs, limits auto-repeat Hz,\nadds cadence velocity dynamics, pan & margin bell.",
                    x: col1X + 16, yTop: col1Y + 216, w: col1W - 32, h: 82, canvasH: h, accent: Palette.blue)
 
-        drawSubBox(title: "Privacy & Secure Input Guard (500 ms)",
-                   body: "Hardware keycode + action only (no UCKeyTranslate).\nAuto-mutes when IsSecureEventInputEnabled().",
+        drawSubBox(title: "Privacy & Smart Auto-Mute Guard",
+                   body: "Keycode + action only; auto-mutes on Secure Input,\nBuilt-in Speaker, Active Mic, or App Bundle rules.",
                    x: col1X + 16, yTop: col1Y + 308, w: col1W - 32, h: 82, canvasH: h, accent: Palette.green)
 
         // Bridge: SPSC Ring Buffer
@@ -389,16 +389,16 @@ func renderArchitecture(outPath: String) {
                  x: col3X + 18, yTop: col3Y + 14, w: col3W - 36, h: 22,
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.amber)
 
-        drawSubBox(title: "PolyphonicMixer (64 Voices)",
-                   body: "- Linear fractional resampling\n- Residual de-clicked stealing\n- Stereo equal-power panner\n- tanhf(0.9x) soft limiter",
+        drawSubBox(title: "PolyphonicMixer (64-Voice DSP)",
+                   body: "- Linear resampling & de-click steal\n- Stereo early reflections (4K ring)\n- Stereo equal-power panner\n- tanhf(0.9x) soft limiter",
                    x: col3X + 18, yTop: col3Y + 48, w: 299, h: 170, canvasH: h, accent: Palette.amber)
 
         drawSubBox(title: "SoundBank (Atomic + Epoch)",
-                   body: "- 23 sound slots (keys, mods, bell)\n- Built-in DSP synth + WAV packs\n- Lock-free pointer swap\n- render_epoch_ reclamation",
+                   body: "- 23 slots + peak normalization\n- 5 DSP presets + WAV/Mechvibes\n- Lock-free pointer swap\n- render_epoch_ reclamation",
                    x: col3X + 329, yTop: col3Y + 48, w: 299, h: 170, canvasH: h, accent: Palette.amber)
 
         drawSubBox(title: "CoreAudio DefaultOutput AU (AURenderCallback -> HAL)",
-                   body: "Outputs non-interleaved float32 stereo frames directly to the active macOS default audio route\n(MacBook Speakers, Headphones, AirPods, USB DAC). Counts silent buffers for Auto-Idle.",
+                   body: "Outputs non-interleaved float32 stereo frames to default output route & detects Built-in Speaker\n(kAudioDevicePropertyDataSource). Counts silent tail frames cleanly before Auto-Idle suspend.",
                    x: col3X + 18, yTop: col3Y + 234, w: col3W - 36, h: 156, canvasH: h, accent: Palette.green)
 
         // Arrows connecting Col 1 <-> SPSC <-> Col 3
@@ -419,19 +419,19 @@ func renderArchitecture(outPath: String) {
 
         drawRoundedBox(rectTop(48, botY, cardW, botH, canvasH: h), radius: 14,
                        fill: Palette.bgCard, stroke: Palette.blue.withAlphaComponent(0.65), lineWidth: 1.5, shadowAlpha: 0.25)
-        drawText("THREAD 3: AUDIO LIFECYCLE & IPC SERVER",
+        drawText("THREAD 3: AUDIO LIFECYCLE, CONTEXT & IPC SERVER",
                  x: 66, yTop: botY + 14, w: cardW - 36, h: 20,
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.blue)
-        drawText("- Non-blocking wake pipe: AudioOutputUnitStart() on keypress, Auto-Idle Stop after 15 s silence\n- HAL device & sample-rate hot-swap listeners (zero glitches on headset plug/AirPods switch)\n- POSIX AF_UNIX ControlServer (control.sock) + flock singleton instance lock",
+        drawText("- Wake pipe + Auto-Idle AudioUnit suspend + HAL input mic & output speaker monitors\n- VNODE directory config watcher (250 ms debounce hot-reload, self-save suppression)\n- POSIX AF_UNIX ControlServer (status, set, pack, reload) + flock singleton lock",
                  x: 66, yTop: botY + 42, w: cardW - 36, h: 80,
                  canvasH: h, font: sysFont(13, .regular), color: Palette.textSecondary, lineSpacing: 4)
 
         drawRoundedBox(rectTop(736, botY, cardW, botH, canvasH: h), radius: 14,
                        fill: Palette.bgCard, stroke: Palette.purple.withAlphaComponent(0.65), lineWidth: 1.5, shadowAlpha: 0.25)
-        drawText("THREAD 4: MAIN THREAD (NSAPPLICATION RUNLOOP)",
+        drawText("THREAD 4: MAIN THREAD (APPKIT & CONTEXT UI)",
                  x: 754, yTop: botY + 14, w: cardW - 36, h: 20,
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.purple)
-        drawText("- Native NSStatusItem menu bar icon, pack switcher, volume menu, and permission prompts\n- SMAppService.mainAppService Launch at Login toggle (macOS 13+)\n- NSWorkspaceWillSleep / DidWake power hooks reset audio state cleanly on lid close/wake",
+        drawText("- Localized (EN/KO) NSStatusItem slider menu, Smart Auto-Mute menu & Preferences window\n- NSWorkspace bundle-ID observer (per-app rules) + SMAppService Launch at Login\n- NSWorkspaceWillSleep/DidWake reset + explicit-click GitHub release update check",
                  x: 754, yTop: botY + 42, w: cardW - 36, h: 80,
                  canvasH: h, font: sysFont(13, .regular), color: Palette.textSecondary, lineSpacing: 4)
 
@@ -741,11 +741,11 @@ func renderMenuBarGuide(cfg: RenderConfig, outPath: String) {
                  x: stageX + 480, yTop: stageY + 8, w: 158, h: 20,
                  canvasH: h, font: sysFont(12.5, .medium), color: Palette.textSecondary, align: .right)
 
-        // Primary Dropdown Card (anchored cleanly on left of desktop mockup with pointer callouts)
+        // Primary Dropdown Card
         let menuX = stageX + 26
-        let menuY = stageY + 46
-        let menuW: CGFloat = 336
-        let menuH: CGFloat = 414
+        let menuY = stageY + 44
+        let menuW: CGFloat = 342
+        let menuH: CGFloat = 446
         drawRoundedBox(rectTop(menuX, menuY, menuW, menuH, canvasH: h), radius: 12,
                        fill: hexColor(0x1F2633), stroke: Palette.borderBright, lineWidth: 1.4, shadowAlpha: 0.55)
 
@@ -761,93 +761,117 @@ func renderMenuBarGuide(cfg: RenderConfig, outPath: String) {
         struct MenuEntry {
             let label: String
             let trailing: String
-            let kind: Int // 0 normal, 1 dimmed header, 2 separator, 3 active-selected, 4 checked
+            let kind: Int // 0 normal, 1 dimmed header, 2 separator, 3 active-selected, 4 checked, 5 volume slider
         }
         let entries: [MenuEntry] = [
-            MenuEntry(label: "TypewriterDaemon 0.1.0 - Active", trailing: "", kind: 1),
+            MenuEntry(label: "TypewriterDaemon 0.2.0 - Active", trailing: "", kind: 1),
+            MenuEntry(label: "Pause Sound", trailing: "^Opt+Cmd+M", kind: 0),
             MenuEntry(label: "", trailing: "", kind: 2),
-            MenuEntry(label: "Pause Sound", trailing: "", kind: 0),
+            MenuEntry(label: "Volume", trailing: "80%", kind: 5),
+            MenuEntry(label: "", trailing: "", kind: 2),
             MenuEntry(label: "Sound Pack", trailing: ">", kind: 3),
-            MenuEntry(label: "Volume (80%)", trailing: ">", kind: 0),
+            MenuEntry(label: "Smart Auto-Mute", trailing: ">", kind: 0),
             MenuEntry(label: "Test Sound", trailing: ">", kind: 0),
             MenuEntry(label: "", trailing: "", kind: 2),
+            MenuEntry(label: "Preferences...", trailing: "Cmd+,", kind: 0),
             MenuEntry(label: "Launch at Login", trailing: "", kind: 4),
             MenuEntry(label: "Input Monitoring Settings...", trailing: "", kind: 0),
-            MenuEntry(label: "Reload Configuration", trailing: "", kind: 0),
+            MenuEntry(label: "Reload Config / Check Updates", trailing: "", kind: 0),
             MenuEntry(label: "", trailing: "", kind: 2),
-            MenuEntry(label: "Quit TypewriterDaemon", trailing: "", kind: 0)
+            MenuEntry(label: "Quit TypewriterDaemon", trailing: "Cmd+Q", kind: 0)
         ]
 
-        var curY = menuY + 12
+        var curY = menuY + 10
         var soundPackMidY: CGFloat = 0
         var statusMidY: CGFloat = 0
         var pauseMidY: CGFloat = 0
-        var loginMidY: CGFloat = 0
-        var reloadMidY: CGFloat = 0
+        var prefsMidY: CGFloat = 0
+        var smartMidY: CGFloat = 0
 
         for entry in entries {
             if entry.kind == 2 {
-                let sepY = curY + 5
+                let sepY = curY + 4
                 let sep = NSBezierPath()
                 sep.move(to: ptTop(menuX + 12, sepY, canvasH: h))
                 sep.line(to: ptTop(menuX + menuW - 12, sepY, canvasH: h))
                 sep.lineWidth = 1.0
                 Palette.border.setStroke()
                 sep.stroke()
-                curY += 12
+                curY += 10
                 continue
             }
 
-            let rowH: CGFloat = 32
+            if entry.kind == 5 {
+                let rowH: CGFloat = 42
+                drawText("Volume", x: menuX + 20, yTop: curY + 2, w: 100, h: 16,
+                         canvasH: h, font: sysFont(11.5, .medium), color: Palette.textMuted)
+                drawText(entry.trailing, x: menuX + menuW - 60, yTop: curY + 2, w: 42, h: 16,
+                         canvasH: h, font: monoFont(11.5, .semibold), color: Palette.textSecondary, align: .right)
+                let track = rectTop(menuX + 20, curY + 24, menuW - 40, 5, canvasH: h)
+                drawRoundedBox(track, radius: 2.5, fill: hexColor(0x3A4356))
+                let fillW = (menuW - 40) * 0.80
+                drawRoundedBox(rectTop(menuX + 20, curY + 24, fillW, 5, canvasH: h), radius: 2.5, fill: Palette.blue)
+                let knob = rectTop(menuX + 20 + fillW - 7, curY + 20, 14, 14, canvasH: h)
+                Palette.textPrimary.setFill()
+                NSBezierPath(ovalIn: knob).fill()
+                curY += rowH
+                continue
+            }
+
+            let rowH: CGFloat = 27
             if entry.kind == 3 {
-                drawRoundedBox(rectTop(menuX + 8, curY, menuW - 16, rowH - 2, canvasH: h),
+                drawRoundedBox(rectTop(menuX + 8, curY, menuW - 16, rowH - 1, canvasH: h),
                                radius: 6, fill: hexColor(0x2856B8))
             }
 
             if entry.kind == 4 {
-                drawText("[x]", x: menuX + 14, yTop: curY + 6, w: 28, h: 20,
-                         canvasH: h, font: monoFont(12, .bold), color: Palette.green)
+                drawText("[x]", x: menuX + 12, yTop: curY + 5, w: 28, h: 18,
+                         canvasH: h, font: monoFont(11.5, .bold), color: Palette.green)
             }
 
             let txtColor: NSColor = entry.kind == 1 ? Palette.textMuted : Palette.textPrimary
-            let f = entry.kind == 1 ? sysFont(12.5, .semibold) : sysFont(14, .regular)
-            drawText(entry.label, x: menuX + 42, yTop: curY + 6, w: menuW - 74, h: 22,
+            let f = entry.kind == 1 ? sysFont(12, .semibold) : sysFont(13, .regular)
+            drawText(entry.label, x: menuX + 38, yTop: curY + 5, w: menuW - 96, h: 20,
                      canvasH: h, font: f, color: txtColor)
             if !entry.trailing.isEmpty {
-                drawText(entry.trailing, x: menuX + menuW - 32, yTop: curY + 6, w: 18, h: 22,
-                         canvasH: h, font: monoFont(14, .bold), color: Palette.textPrimary, align: .right)
+                drawText(entry.trailing, x: menuX + menuW - 96, yTop: curY + 5, w: 80, h: 18,
+                         canvasH: h, font: monoFont(11, .medium),
+                         color: entry.kind == 3 ? Palette.textPrimary : Palette.textMuted, align: .right)
             }
 
             let mid = curY + rowH / 2
             if entry.label.hasPrefix("TypewriterDaemon") { statusMidY = mid }
             if entry.label == "Pause Sound" { pauseMidY = mid }
             if entry.label == "Sound Pack" { soundPackMidY = mid }
-            if entry.label == "Launch at Login" { loginMidY = mid }
-            if entry.label == "Reload Configuration" { reloadMidY = mid }
+            if entry.label == "Smart Auto-Mute" { smartMidY = mid }
+            if entry.label == "Preferences..." { prefsMidY = mid }
 
             curY += rowH
         }
 
         // Submenu Card popped out next to Sound Pack >
         let subX = menuX + menuW + 8
-        let subY = soundPackMidY - 18
-        let subW: CGFloat = 256
-        let subH: CGFloat = 112
+        let subY = soundPackMidY - 24
+        let subW: CGFloat = 258
+        let subH: CGFloat = 194
         drawRoundedBox(rectTop(subX, subY, subW, subH, canvasH: h), radius: 10,
                        fill: hexColor(0x252D3D), stroke: Palette.borderBright, lineWidth: 1.4, shadowAlpha: 0.55)
         let packs = [
             ("Buckling Spring (IBM Model M)", true),
             ("Buckling Spring (Built-in DSP)", false),
-            ("Typewriter (Built-in DSP)", false)
+            ("Typewriter (Built-in DSP)", false),
+            ("Topre Electro-Capacitive (DSP)", false),
+            ("Creamy Linear (DSP)", false),
+            ("MX Blue Clicky (DSP)", false)
         ]
         for (idx, p) in packs.enumerated() {
-            let py = subY + 10 + CGFloat(idx) * 30
+            let py = subY + 10 + CGFloat(idx) * 29
             if p.1 {
                 drawText("*", x: subX + 12, yTop: py + 4, w: 16, h: 20,
                          canvasH: h, font: monoFont(14, .bold), color: Palette.amber)
             }
-            drawText(p.0, x: subX + 30, yTop: py + 4, w: subW - 40, h: 22,
-                     canvasH: h, font: sysFont(12.5, p.1 ? .semibold : .regular),
+            drawText(p.0, x: subX + 28, yTop: py + 4, w: subW - 36, h: 20,
+                     canvasH: h, font: sysFont(12, p.1 ? .semibold : .regular),
                      color: p.1 ? Palette.textPrimary : Palette.textSecondary)
         }
 
@@ -855,26 +879,26 @@ func renderMenuBarGuide(cfg: RenderConfig, outPath: String) {
         let callX: CGFloat = 736
         let callW: CGFloat = 536
         let callouts: [(String, String, String, NSColor, CGFloat)] = [
-            ("1. Live Status Header",
-             "typewriterctl status [--json]",
-             "Reports active/paused/SecureInput state, AudioUnit rate/idle, CG & HID grant flags, and drop counters.",
+            ("1. Live Status & Hotkey Mute",
+             "typewriterctl status [--json] | Ctrl+Opt+Cmd+M",
+             "Shows CG/HID grants, active app, speaker/mic auto-mute reason, effective pack, and stats.",
              Palette.teal, statusMidY),
-            ("2. Pause, Volume & Test",
-             "typewriterctl toggle | volume 80 | test bell",
-             "Controls playback instantaneously via UNIX socket IPC; voice flushes cleanly without audio pops.",
+            ("2. Slider Volume & Live Controls",
+             "typewriterctl toggle | volume 80 | set <k> <v>",
+             "Continuous slider and CLI `set` persist directly to config.json with hot-reload sync.",
              Palette.blue, pauseMidY),
-            ("3. Lock-Free Sound Pack Switch",
-             "typewriterctl pack buckling | buckling-dsp | typewriter",
-             "Atomically swaps SoundBank pointers while typing; zero dropouts and zero audio glitching.",
+            ("3. 6 Built-In Presets + Import",
+             "typewriterctl pack topre | import-pack <dir>",
+             "Swap buckling, topre, linear, mx-blue, or import Mechvibes/Bucklespring packs with normalization.",
              Palette.amber, soundPackMidY),
-            ("4. Launch at Login + Permissions",
-             "SMAppService.mainAppService (macOS 13+)",
-             "Registers GUI login startup and links directly to Privacy & Security > Input Monitoring.",
-             Palette.green, loginMidY),
-            ("5. Reload & Graceful Shutdown",
-             "typewriterctl reload | shutdown",
-             "Re-reads ~/.config/typewriterd/config.json and custom packs or stops cleanly with lock release.",
-             Palette.purple, reloadMidY)
+            ("4. Smart Auto-Mute Context",
+             "typewriterctl set mute_on_builtin_speaker on",
+             "Mutes automatically on internal speaker, active microphone, Secure Input, or app rules.",
+             Palette.green, smartMidY),
+            ("5. Preferences, EN/KO & Updates",
+             "Preferences Window (Cmd+,) & Launch at Login",
+             "Native AppKit sliders, packs folder shortcut, EN/KO locale UI, and on-demand release check.",
+             Palette.purple, prefsMidY)
         ]
 
         var cy: CGFloat = 104

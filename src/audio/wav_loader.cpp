@@ -289,7 +289,8 @@ std::unique_ptr<SoundBank> load_sound_pack(
     const std::filesystem::path& pack_dir,
     double target_sr,
     const FallbackDecoderFn& fallback_decoder,
-    std::string& err) {
+    std::string& err,
+    bool normalize) {
     const auto manifest_path = pack_dir / "pack.json";
     std::ifstream in(manifest_path);
     if (!in.is_open()) {
@@ -316,6 +317,7 @@ std::unique_ptr<SoundBank> load_sound_pack(
     // Start with synthesized built-in buckling bank so any omitted category falls back cleanly.
     auto bank = synthesize_builtin_buckling_bank(target_sr);
     auto result = std::make_unique<SoundBank>(pack_name, target_sr);
+    std::array<std::vector<SampleBuffer>, kTotalSoundSlots> staged{};
 
     auto load_one = [&](const std::string& rel_str, SampleBuffer& out) -> bool {
         const std::filesystem::path rel(rel_str);
@@ -360,7 +362,9 @@ std::unique_ptr<SoundBank> load_sound_pack(
         }
         if (!loaded.empty()) {
             for (uint16_t s : slots) {
-                result->set_slot(s, loaded);
+                if (s < kTotalSoundSlots) {
+                    staged[s] = loaded;
+                }
             }
         }
         return true;
@@ -402,9 +406,39 @@ std::unique_ptr<SoundBank> load_sound_pack(
         return nullptr;
     }
 
-    // Fill any empty slots from built-in synth bank
+    if (normalize) {
+        float max_peak = 0.0f;
+        for (uint16_t s = 0; s < kTotalSoundSlots; ++s) {
+            if (s == kSlotMarginBell) {
+                continue;
+            }
+            for (const auto& buf : staged[s]) {
+                for (float v : buf.samples) {
+                    max_peak = std::max(max_peak, std::abs(v));
+                }
+            }
+        }
+        if (max_peak > 0.02f) {
+            const float gain = std::clamp(0.72f / max_peak, 0.25f, 4.0f);
+            if (std::abs(gain - 1.0f) > 1e-3f) {
+                for (uint16_t s = 0; s < kTotalSoundSlots; ++s) {
+                    if (s == kSlotMarginBell) {
+                        continue;
+                    }
+                    for (auto& buf : staged[s]) {
+                        for (float& v : buf.samples) {
+                            v = std::clamp(v * gain, -1.0f, 1.0f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     for (uint16_t s = 0; s < kTotalSoundSlots; ++s) {
-        if (result->raw_variant_count(s) == 0) {
+        if (!staged[s].empty()) {
+            result->set_slot(s, std::move(staged[s]));
+        } else {
             const uint16_t n = bank->raw_variant_count(s);
             for (uint16_t idx = 0; idx < n; ++idx) {
                 if (const auto* b = bank->get(s, idx)) {
@@ -413,7 +447,6 @@ std::unique_ptr<SoundBank> load_sound_pack(
             }
         }
     }
-    // Check specifically if kSlotModifierUp fell back via variant_count(kSlotKeyUp) when empty
     return result;
 }
 

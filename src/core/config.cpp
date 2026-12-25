@@ -25,6 +25,8 @@ void clamp_config(Config& cfg) noexcept {
     cfg.auto_repeat_gain = std::clamp(cfg.auto_repeat_gain, 0.0f, 1.5f);
     cfg.max_repeat_hz = std::clamp(cfg.max_repeat_hz, 1.0f, 100.0f);
     cfg.stereo_pan_strength = std::clamp(cfg.stereo_pan_strength, 0.0f, 1.0f);
+    cfg.velocity_dynamics = std::clamp(cfg.velocity_dynamics, 0.0f, 1.0f);
+    cfg.room_resonance = std::clamp(cfg.room_resonance, 0.0f, 1.0f);
     cfg.margin_bell_column = std::clamp(cfg.margin_bell_column, 1u, 240u);
     cfg.idle_timeout_ms = std::clamp(cfg.idle_timeout_ms, 0u, 300000u);
     cfg.preferred_buffer_frames = std::clamp(cfg.preferred_buffer_frames, 32u, 2048u);
@@ -34,6 +36,43 @@ void clamp_config(Config& cfg) noexcept {
     if (cfg.packs_dir.empty()) {
         cfg.packs_dir = default_packs_dir().string();
     }
+}
+
+bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
+                       std::string_view bundle_id,
+                       std::string& out_value) {
+    out_value.clear();
+    if (bundle_id.empty() || rules.empty()) {
+        return false;
+    }
+
+    const std::string exact_key(bundle_id);
+    if (const auto it = rules.find(exact_key); it != rules.end() && !it->second.empty()) {
+        out_value = it->second;
+        return true;
+    }
+
+    size_t best_prefix_len = 0;
+    const std::string* best_val = nullptr;
+    for (const auto& [pattern, value] : rules) {
+        if (pattern.empty() || value.empty() || pattern.back() != '*') {
+            continue;
+        }
+        const std::string_view prefix(pattern.data(), pattern.size() - 1);
+        if (prefix.empty()) {
+            continue;
+        }
+        if (bundle_id.starts_with(prefix) && prefix.size() > best_prefix_len) {
+            best_prefix_len = prefix.size();
+            best_val = &value;
+        }
+    }
+
+    if (best_val) {
+        out_value = *best_val;
+        return true;
+    }
+    return false;
 }
 
 std::filesystem::path default_config_path() {
@@ -94,9 +133,23 @@ bool load_config_file(const std::filesystem::path& path,
     read_num("auto_repeat_gain", out.auto_repeat_gain);
     read_num("max_repeat_hz", out.max_repeat_hz);
     read_num("stereo_pan_strength", out.stereo_pan_strength);
+    read_num("velocity_dynamics", out.velocity_dynamics);
+    read_num("room_resonance", out.room_resonance);
+    read_bool("normalize_packs", out.normalize_packs);
+    read_bool("mute_on_builtin_speaker", out.mute_on_builtin_speaker);
+    read_bool("mute_on_mic_active", out.mute_on_mic_active);
+    read_bool("toggle_hotkey_enabled", out.toggle_hotkey_enabled);
     read_num("margin_bell_column", out.margin_bell_column);
     read_num("idle_timeout_ms", out.idle_timeout_ms);
     read_num("preferred_buffer_frames", out.preferred_buffer_frames);
+
+    if (const auto* rules_val = root.find("app_rules"); rules_val && rules_val->as_object()) {
+        for (const auto& [k, v] : *rules_val->as_object()) {
+            if (!k.empty() && v.as_string() && !v.as_string()->empty()) {
+                out.app_rules[k] = *v.as_string();
+            }
+        }
+    }
 
     if (const auto* v = root.find("margin_bell_mode"); v && v->as_string()) {
         MarginBellMode mode = out.margin_bell_mode;
@@ -137,10 +190,24 @@ bool save_config_file(const std::filesystem::path& path,
     obj.emplace("auto_repeat_gain", static_cast<double>(normalized.auto_repeat_gain));
     obj.emplace("max_repeat_hz", static_cast<double>(normalized.max_repeat_hz));
     obj.emplace("stereo_pan_strength", static_cast<double>(normalized.stereo_pan_strength));
+    obj.emplace("velocity_dynamics", static_cast<double>(normalized.velocity_dynamics));
+    obj.emplace("room_resonance", static_cast<double>(normalized.room_resonance));
+    obj.emplace("normalize_packs", normalized.normalize_packs);
+    obj.emplace("mute_on_builtin_speaker", normalized.mute_on_builtin_speaker);
+    obj.emplace("mute_on_mic_active", normalized.mute_on_mic_active);
+    obj.emplace("toggle_hotkey_enabled", normalized.toggle_hotkey_enabled);
     obj.emplace("margin_bell_mode", std::string(to_string(normalized.margin_bell_mode)));
     obj.emplace("margin_bell_column", normalized.margin_bell_column);
     obj.emplace("idle_timeout_ms", normalized.idle_timeout_ms);
     obj.emplace("preferred_buffer_frames", normalized.preferred_buffer_frames);
+
+    JsonValue::Object rules_obj;
+    for (const auto& [k, v] : normalized.app_rules) {
+        if (!k.empty() && !v.empty()) {
+            rules_obj.emplace(k, v);
+        }
+    }
+    obj.emplace("app_rules", JsonValue(std::move(rules_obj)));
 
     std::ofstream out(path, std::ios::trunc);
     if (!out.is_open()) {

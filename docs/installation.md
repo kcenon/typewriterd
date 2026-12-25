@@ -4,16 +4,22 @@
 
 ![Quick Setup Flow](images/setup-flow.png)
 
-## 1. Install from Prebuilt Releases
+## 1. Install from Prebuilt Releases or Homebrew Cask
 
-Prebuilt packages on the [GitHub Releases](https://github.com/kcenon/typewriterd/releases) page include the IBM Model M recorded WAV sound pack (`buckling`), built-in DSP synthesizers (`buckling-dsp`, `typewriter`), and universal binaries.
+Prebuilt packages on the [GitHub Releases](https://github.com/kcenon/typewriterd/releases) page include the IBM Model M recorded WAV sound pack (`buckling`), built-in DSP synthesizers (`buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`), and universal binaries.
 
 | Artifact | Contents | Notes |
 | --- | --- | --- |
-| `TypewriterDaemon-0.1.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
-| `TypewriterDaemon-0.1.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
-| `TypewriterDaemon-0.1.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
+| `TypewriterDaemon-0.2.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
+| `TypewriterDaemon-0.2.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
+| `TypewriterDaemon-0.2.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
 | `SHA256SUMS.txt` | Checksums for `.dmg`, `.pkg`, and `.zip` | Verify with `shasum -a 256 -c SHA256SUMS.txt` |
+
+A Homebrew Cask manifest template is also provided at [`packaging/homebrew/typewriterdaemon.rb`](../packaging/homebrew/typewriterdaemon.rb) (updated from release checksums via `./scripts/generate-homebrew-cask.sh`):
+
+```bash
+brew install --cask ./packaging/homebrew/typewriterdaemon.rb
+```
 
 ### Quarantine Note for Unsigned Open-Source Builds
 
@@ -45,34 +51,45 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 
 > **Tip**: If you upgrade from a local source build to a release package with a different code signature and macOS keeps prompting or shows `not_granted`, toggle **TypewriterDaemon** off/on in Input Monitoring or reset TCC once with `tccutil reset ListenEvent com.kcenon.typewriterd`.
 
-## 3. Menu Bar Controls & `typewriterctl`
+## 3. Menu Bar Controls, Preferences UI & `typewriterctl`
 
 ![macOS Menu Bar and CLI Control Guide](images/menubar-guide.png)
 
-### Menu Bar Actions
+Menu bar and Preferences UI strings localize automatically into **English** or **Korean** according to macOS system language settings.
+
+### Menu Bar & Preferences Actions
 
 | Menu Item | Action |
 | --- | --- |
-| Status Header | Displays version (`0.1.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Input Monitoring Required`, or `Disabled`) |
-| **Pause Sound** / **Resume Sound** | Mutes keystroke output and flushes active voices without stopping the daemon |
-| **Sound Pack >** | Hot-swaps between `buckling`, `buckling-dsp`, `typewriter`, and any custom packs in `~/.config/typewriterd/packs/` |
-| **Volume >** | Presets `100%`, `80%`, `60%`, `40%`, `20%`, and `0% (Mute)` |
+| Status Header | Displays version (`0.2.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Muted (Built-in Speaker)`, `Muted (Mic Active)`, `Muted (App Rule)`, `Input Monitoring Required`, or `Disabled`) |
+| **Pause Sound** / **Resume Sound** (`Ctrl+Opt+Cmd+M`) | Manually toggles playback and flushes active voices without overwriting automatic Smart Auto-Mute state |
+| Inline **Volume** Slider | Smoothly adjusts master volume (`0%..100%`) directly inside the open menu without closing it |
+| **Sound Pack >** | Hot-swaps between `buckling`, `buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`, and custom packs in `~/.config/typewriterd/packs/` |
+| **Smart Auto-Mute >** | Toggles **Mute on Built-in Speaker**, **Mute When Mic Active**, **Global Mute Hotkey (`Ctrl+Opt+Cmd+M`)**, and displays the frontmost bundle ID |
 | **Test Sound >** | Triggers synthetic **Normal Key**, **Spacebar**, or **Return** sounds for device verification |
+| **Preferences...** (`Cmd+,`) | Opens the native AppKit Preferences window for sliders (Volume, Key-Up Gain, Auto-Repeat Hz, Stereo Pan, Velocity Dynamics, Room Resonance), Margin Bell, Auto-Idle, Pack Normalization, Smart Auto-Mute toggles, Packs Folder shortcut, and Update Check |
 | **Launch at Login** | Toggles GUI login auto-start using `SMAppService` (macOS 13+) |
 | **Input Monitoring Settings...** | Opens macOS Privacy & Security Input Monitoring settings |
-| **Reload Configuration** | Re-reads `~/.config/typewriterd/config.json` and reloads the active sound pack |
-| **Quit TypewriterDaemon** | Stops the background daemon cleanly |
+| **Reload Configuration** | Re-reads `~/.config/typewriterd/config.json` and reloads the active sound pack (manual edits also hot-reload automatically within ~250 ms) |
+| **Check for Updates...** | Explicitly queries the latest release tag on GitHub on user click only (no background polling) |
+| **Quit TypewriterDaemon** (`Cmd+Q`) | Stops the background daemon cleanly |
 
 Pass `--no-menubar` to launch `typewriterd` headlessly without adding a status bar icon.
 
 ### `typewriterctl` CLI Reference
 
 ```bash
-typewriterctl status               # Human-readable daemon, audio, permission, and stats report
+typewriterctl status               # Human-readable daemon, context, audio, permission, and stats report
 typewriterctl --json status        # Machine-readable JSON output
 typewriterctl pause | resume | toggle
 typewriterctl volume 80            # Master volume 0..100
-typewriterctl pack buckling        # Switch pack: buckling, buckling-dsp, typewriter, or custom name
+typewriterctl pack topre           # Switch pack: buckling, buckling-dsp, typewriter, topre, linear, mx-blue, or custom name
+typewriterctl packs                # List all available built-in and custom packs
+typewriterctl set mute_on_builtin_speaker on
+typewriterctl set mute_on_mic_active on
+typewriterctl set room_resonance 0.20
+typewriterctl set app_rule us.zoom.xos=mute
+typewriterctl import-pack ~/Downloads/mechvibes-pack --name my-nk-cream
 typewriterctl reload               # Reload config.json and active sound pack
 typewriterctl test [category]      # Trigger synthetic keystroke (normal, space, return, bell, ...)
 typewriterctl shutdown             # Cleanly terminate running daemon
@@ -93,7 +110,7 @@ typewriterd --no-menubar           # Disable macOS NSStatusItem icon
 
 ## 4. Building from Source & `launchd` Installation
 
-Requires CMake 3.24+, Ninja, Xcode Command Line Tools (`clang++` with C++20/Objective-C++), and macOS 13.0+.
+Requires CMake 3.25+, Ninja, Xcode Command Line Tools (`clang++` with C++20/Objective-C++), and macOS 13.0+.
 
 ```bash
 cmake --preset macos-release

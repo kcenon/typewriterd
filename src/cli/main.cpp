@@ -1,3 +1,6 @@
+#include "platform/macos/macos_audio_decoder.hpp"
+#include "typewriter/audio/pack_importer.hpp"
+#include "typewriter/core/config.hpp"
 #include "typewriter/core/json.hpp"
 #include "typewriter/ipc/control_protocol.hpp"
 
@@ -19,7 +22,11 @@ void print_help() {
               << "  resume               Resume typewriter audio output\n"
               << "  toggle               Toggle paused/active state\n"
               << "  volume <0-100>       Set master volume percentage\n"
-              << "  pack <name>          Switch pack (buckling, buckling-dsp, typewriter, or custom)\n"
+              << "  pack <name>          Switch pack (buckling, buckling-dsp, typewriter, topre, linear, mx-blue, or custom)\n"
+              << "  packs                List available built-in and custom packs\n"
+              << "  set <key> <value>    Update config field live and save to config.json\n"
+              << "  import-pack <dir> [--name <pack>] [--packs-dir <dir>]\n"
+              << "                       Import a Mechvibes or Bucklespring directory into sound packs\n"
               << "  reload               Reload config.json and active sound pack\n"
               << "  test [category]      Trigger synthetic sound (normal, space, return, bell, ...)\n"
               << "  shutdown             Stop the running daemon cleanly\n";
@@ -45,21 +52,46 @@ void print_human_status(const typewriter::JsonValue& resp) {
 
     const bool paused = bool_field(&resp, "paused");
     const bool enabled = bool_field(&resp, "enabled");
+    const bool eff_muted = bool_field(&resp, "effective_muted");
+    const std::string mute_reason = str_field("auto_mute_reason");
     const auto* audio = resp.find("audio_device");
     const auto* perms = resp.find("permissions");
     const auto* stats = resp.find("stats");
 
+    std::string state_text = "active";
+    if (!enabled) {
+        state_text = "disabled";
+    } else if (paused) {
+        state_text = "paused";
+    } else if (eff_muted && mute_reason != "none" && mute_reason != "-") {
+        state_text = "auto-muted:" + mute_reason;
+    }
+
+    const std::string default_pack = str_field("pack");
+    const std::string eff_pack = str_field("effective_pack");
+
     std::cout << "typewriterd " << str_field("version")
-              << " [" << (!enabled ? "disabled" : (paused ? "paused" : "active")) << "]\n"
+              << " [" << state_text << "]\n"
               << "  volume:       " << static_cast<int>(num_field(&resp, "volume")) << "%\n"
-              << "  pack:         " << str_field("pack") << "\n"
-              << "  audio:        "
+              << "  pack:         " << default_pack;
+    if (eff_pack != "-" && eff_pack != default_pack) {
+        std::cout << " (active: " << eff_pack << ")";
+    }
+    std::cout << "\n  audio:        "
               << (audio && audio->find("name") && audio->find("name")->as_string()
                       ? *audio->find("name")->as_string()
                       : "-")
               << " (" << static_cast<int>(num_field(audio, "sample_rate")) << " Hz, "
               << static_cast<int>(num_field(audio, "buffer_frames")) << " frames, "
-              << (bool_field(&resp, "audio_running") ? "running" : "idle") << ")\n"
+              << (bool_field(&resp, "audio_running") ? "running" : "idle")
+              << (bool_field(&resp, "builtin_speaker") ? ", speaker" : "") << ")\n"
+              << "  context:      mic=" << (bool_field(&resp, "mic_active") ? "active" : "idle")
+              << " app=" << str_field("active_app")
+              << " auto_mute(speaker=" << (bool_field(&resp, "mute_on_builtin_speaker") ? "on" : "off")
+              << ",mic=" << (bool_field(&resp, "mute_on_mic_active") ? "on" : "off") << ")\n"
+              << "  realism:      velocity=" << num_field(&resp, "velocity_dynamics")
+              << " room_resonance=" << num_field(&resp, "room_resonance")
+              << " normalize=" << (bool_field(&resp, "normalize_packs") ? "on" : "off") << "\n"
               << "  permissions:  CG=" << (bool_field(perms, "cg_listen_access") ? "granted" : "missing")
               << " HID=" << (bool_field(perms, "hid_listen_access") ? "granted" : "missing")
               << " SecureInput=" << (bool_field(&resp, "secure_input") ? "ACTIVE" : "inactive") << "\n"
@@ -71,6 +103,67 @@ void print_human_status(const typewriter::JsonValue& resp) {
               << " timeouts=" << static_cast<uint64_t>(num_field(stats, "tap_timeouts")) << "\n";
 }
 
+int handle_import_pack(const std::vector<std::string_view>& pos, bool json_output) {
+    if (pos.size() < 2) {
+        std::cerr << "Usage: typewriterctl import-pack <source-dir> [--name <pack>] [--packs-dir <dir>]\n";
+        return 2;
+    }
+    const std::filesystem::path src_dir(pos[1]);
+    std::string target_name;
+    std::filesystem::path dest_packs_dir = typewriter::default_packs_dir();
+
+    for (size_t i = 2; i < pos.size(); ++i) {
+        if (pos[i] == "--name" && i + 1 < pos.size()) {
+            target_name = std::string(pos[++i]);
+        } else if (pos[i] == "--packs-dir" && i + 1 < pos.size()) {
+            dest_packs_dir = std::filesystem::path(pos[++i]);
+        } else {
+            std::cerr << "Unknown option for import-pack: " << pos[i] << '\n';
+            return 2;
+        }
+    }
+
+    typewriter::ImportedPackSummary summary{};
+    std::string err;
+    const bool ok = typewriter::import_external_pack(
+        src_dir,
+        dest_packs_dir,
+        target_name,
+        [](const std::filesystem::path& p,
+           double sr,
+           typewriter::SampleBuffer& out,
+           std::string& dec_err) {
+            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+        },
+        summary,
+        err);
+
+    if (json_output) {
+        typewriter::JsonValue::Object out;
+        out.emplace("ok", ok);
+        if (ok) {
+            out.emplace("pack", summary.pack_name);
+            out.emplace("format", summary.format);
+            out.emplace("samples_written", static_cast<uint64_t>(summary.samples_written));
+            out.emplace("dest_dir", (dest_packs_dir / summary.pack_name).string());
+        } else {
+            out.emplace("error", err);
+        }
+        std::cout << typewriter::JsonValue(std::move(out)).dump(false) << '\n';
+        return ok ? 0 : 1;
+    }
+
+    if (!ok) {
+        std::cerr << "Import failed: " << err << '\n';
+        return 1;
+    }
+    std::cout << "Imported pack '" << summary.pack_name << "' (" << summary.format
+              << ", " << summary.samples_written << " samples) -> "
+              << (dest_packs_dir / summary.pack_name).string() << '\n'
+              << "Activate with: typewriterctl pack " << summary.pack_name << '\n';
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -80,11 +173,11 @@ int main(int argc, char* argv[]) {
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "--version") {
+        if (pos.empty() && arg == "--version") {
             std::cout << "typewriterctl " << TYPEWRITERD_VERSION << '\n';
             return 0;
         }
-        if (arg == "--help" || arg == "-h") {
+        if (pos.empty() && (arg == "--help" || arg == "-h")) {
             print_help();
             return 0;
         }
@@ -92,7 +185,7 @@ int main(int argc, char* argv[]) {
             json_output = true;
             continue;
         }
-        if (arg == "--socket") {
+        if (pos.empty() && arg == "--socket") {
             if (i + 1 >= argc) {
                 std::cerr << "Error: --socket requires a path\n";
                 return 2;
@@ -109,8 +202,12 @@ int main(int argc, char* argv[]) {
     }
 
     const std::string_view cmd = pos[0];
+    if (cmd == "import-pack") {
+        return handle_import_pack(pos, json_output);
+    }
+
     typewriter::JsonValue::Object req;
-    req.emplace("cmd", std::string(cmd));
+    req.emplace("cmd", std::string(cmd == "packs" ? "status" : cmd));
 
     if (cmd == "volume") {
         if (pos.size() < 2) {
@@ -130,10 +227,18 @@ int main(int argc, char* argv[]) {
             return 2;
         }
         req.emplace("name", std::string(pos[1]));
+    } else if (cmd == "set") {
+        if (pos.size() < 3) {
+            std::cerr << "Usage: typewriterctl set <key> <value>\n";
+            return 2;
+        }
+        req.emplace("key", std::string(pos[1]));
+        req.emplace("value", std::string(pos[2]));
     } else if (cmd == "test") {
         req.emplace("category", pos.size() >= 2 ? std::string(pos[1]) : std::string("normal"));
-    } else if (cmd != "status" && cmd != "pause" && cmd != "resume" &&
-               cmd != "toggle" && cmd != "reload" && cmd != "shutdown") {
+    } else if (cmd != "status" && cmd != "packs" && cmd != "pause" &&
+               cmd != "resume" && cmd != "toggle" && cmd != "reload" &&
+               cmd != "shutdown") {
         std::cerr << "Unknown command: " << cmd << '\n';
         print_help();
         return 2;
@@ -162,6 +267,16 @@ int main(int argc, char* argv[]) {
 
     if (cmd == "status") {
         print_human_status(resp);
+    } else if (cmd == "packs") {
+        const auto* eff = resp.find("effective_pack");
+        const std::string active = (eff && eff->as_string()) ? *eff->as_string() : "";
+        if (const auto* arr_val = resp.find("available_packs"); arr_val && arr_val->as_array()) {
+            for (const auto& item : *arr_val->as_array()) {
+                if (const auto* name = item.as_string()) {
+                    std::cout << (*name == active ? "* " : "  ") << *name << '\n';
+                }
+            }
+        }
     } else if (const auto* msg = resp.find("message"); msg && msg->as_string()) {
         std::cout << *msg->as_string() << '\n';
     } else {

@@ -56,6 +56,14 @@ enum class MarginBellMode : uint8_t {
     AtColumn
 };
 
+enum class AutoMuteReason : uint8_t {
+    None = 0,
+    SecureInput,
+    BuiltinSpeaker,
+    MicActive,
+    AppRule
+};
+
 struct KeyEvent {
     uint32_t physical_id = 0;
     KeyCategory category = KeyCategory::NormalKey;
@@ -87,6 +95,7 @@ struct AudioDeviceInfo {
     double sample_rate = 0.0;
     uint32_t buffer_frames = 0;
     bool active = false;
+    bool is_builtin_speaker = false;
 };
 
 struct DaemonStats {
@@ -189,6 +198,17 @@ struct DaemonStats {
         case MarginBellMode::AtColumn: return "at_column";
     }
     return "off";
+}
+
+[[nodiscard]] constexpr std::string_view to_string(AutoMuteReason reason) noexcept {
+    switch (reason) {
+        case AutoMuteReason::None: return "none";
+        case AutoMuteReason::SecureInput: return "secure_input";
+        case AutoMuteReason::BuiltinSpeaker: return "builtin_speaker";
+        case AutoMuteReason::MicActive: return "mic_active";
+        case AutoMuteReason::AppRule: return "app_rule";
+    }
+    return "none";
 }
 
 [[nodiscard]] constexpr bool parse_margin_bell_mode(std::string_view text,

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(typewriterd VERSION 0.1.0 LANGUAGES CXX OBJCXX)
+project(typewriterd VERSION 0.2.0 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,7 @@ add_library(typewriter_core STATIC
     src/audio/sound_bank.cpp
     src/audio/typewriter_synth.cpp
     src/audio/wav_loader.cpp
+    src/audio/pack_importer.cpp
     src/audio/polyphonic_mixer.cpp
     src/ipc/control_protocol.cpp
 )
@@ -54,6 +55,10 @@ add_library(typewriter_platform_macos STATIC
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
     src/platform/macos/macos_status_bar.mm
+    src/platform/macos/macos_context_monitor.mm
+    src/platform/macos/macos_config_watcher.mm
+    src/platform/macos/macos_l10n.mm
+    src/platform/macos/macos_preferences_window.mm
     src/platform/macos/macos_keycode_map.cpp
 )
 
@@ -63,6 +68,10 @@ set_source_files_properties(
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
     src/platform/macos/macos_status_bar.mm
+    src/platform/macos/macos_context_monitor.mm
+    src/platform/macos/macos_config_watcher.mm
+    src/platform/macos/macos_l10n.mm
+    src/platform/macos/macos_preferences_window.mm
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
 
@@ -145,7 +154,7 @@ target_compile_definitions(typewriterctl PRIVATE
 )
 
 target_link_libraries(typewriterctl PRIVATE
-    typewriter_core
+    typewriter_platform_macos
 )
 
 enable_testing()
@@ -156,6 +165,7 @@ add_executable(typewriter_tests
     tests/test_key_router.cpp
     tests/test_polyphonic_mixer.cpp
     tests/test_synth_and_wav.cpp
+    tests/test_pack_importer.cpp
     tests/test_config.cpp
     tests/test_macos_keycode_map.cpp
     tests/test_ipc_protocol.cpp

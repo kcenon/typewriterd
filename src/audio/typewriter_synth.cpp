@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <numbers>
 
 namespace typewriter {
@@ -369,133 +370,253 @@ SampleBuffer synth_margin_bell(double sr) {
     return buf;
 }
 
+// ---------------------------------------------------------------------------
+// Topre Electro-Capacitive, Linear Creamy, and MX Blue Clicky Presets
+// ---------------------------------------------------------------------------
+
+SampleBuffer synth_topre_normal(double sr, uint32_t variant) {
+    Prng rng{0x544F5052u ^ (variant * 0x9E3779B9u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.056), 0.0f);
+
+    const double v = 0.94 + 0.12 * (static_cast<double>(variant) / 7.0);
+    // Silicone dome thock + muted steel plate bottoming
+    const std::array<ResonatorMode, 4> dome{{
+        {175.0 * v, 1.4, 1.05f},
+        {410.0 * v, 1.7, 0.95f},
+        {980.0 * v, 2.0, 0.58f},
+        {1850.0 * v, 1.9, 0.25f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.050, 1.5, 11.5, dome, 1.15f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.86f);
+    return buf;
+}
+
+SampleBuffer synth_topre_up(double sr, uint32_t variant) {
+    Prng rng{0x544F5055u ^ (variant * 0x27D4EB2Fu)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.042), 0.0f);
+
+    const double v = 0.95 + 0.10 * rng.next_unit();
+    const std::array<ResonatorMode, 3> top{{
+        {240.0 * v, 1.6, 0.95f},
+        {610.0 * v, 1.9, 0.85f},
+        {1420.0 * v, 2.1, 0.45f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.036, 1.1, 8.5, top, 1.0f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.62f);
+    return buf;
+}
+
+SampleBuffer synth_linear_normal(double sr, uint32_t variant) {
+    Prng rng{0x4C494E45u ^ (variant * 0x9E3779B9u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.052), 0.0f);
+
+    const double v = 0.95 + 0.10 * (static_cast<double>(variant) / 7.0);
+    // Creamy POM stem bottom-out with dampened housing bounce
+    const std::array<ResonatorMode, 4> creamm{{
+        {225.0 * v, 1.7, 1.0f},
+        {540.0 * v, 2.1, 0.90f},
+        {1220.0 * v, 2.3, 0.55f},
+        {2350.0 * v, 2.0, 0.22f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.046, 0.95, 9.5, creamm, 1.10f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.82f);
+    return buf;
+}
+
+SampleBuffer synth_linear_up(double sr, uint32_t variant) {
+    Prng rng{0x4C494E55u ^ (variant * 0x2545F491u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.038), 0.0f);
+
+    const double v = 0.96 + 0.08 * rng.next_unit();
+    const std::array<ResonatorMode, 3> up{{
+        {320.0 * v, 1.7, 0.80f},
+        {780.0 * v, 2.0, 0.72f},
+        {1650.0 * v, 2.1, 0.40f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.032, 0.80, 7.0, up, 0.90f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.52f);
+    return buf;
+}
+
+SampleBuffer synth_mx_blue_normal(double sr, uint32_t variant) {
+    Prng rng{0x4D58424Cu ^ (variant * 0x9E3779B9u)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.062), 0.0f);
+
+    const double v = 0.93 + 0.14 * (static_cast<double>(variant) / 7.0);
+    // Stage 1: sharp click-jacket snap (0 ms)
+    const std::array<ResonatorMode, 3> jacket{{
+        {3350.0 * v, 2.6, 1.0f},
+        {5850.0 * v, 2.5, 0.92f},
+        {8600.0 * v, 2.0, 0.60f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.020, 0.35, 4.2, jacket, 0.95f, rng);
+
+    // Stage 2: housing bottom-out (+1.6 ms)
+    const std::array<ResonatorMode, 3> bottom{{
+        {240.0 * v, 1.6, 0.78f},
+        {740.0 * v, 2.0, 0.72f},
+        {2150.0 * v, 2.3, 0.62f},
+    }};
+    add_resonator_impact(buf.samples, sr, static_cast<size_t>(sr * 0.0016), 0.052, 0.85, 8.5, bottom, 0.88f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.90f);
+    return buf;
+}
+
+SampleBuffer synth_mx_blue_up(double sr, uint32_t variant) {
+    Prng rng{0x4D584255u ^ (variant * 0x27D4EB2Fu)};
+    SampleBuffer buf;
+    buf.samples.assign(static_cast<size_t>(sr * 0.044), 0.0f);
+
+    const double v = 0.95 + 0.10 * rng.next_unit();
+    const std::array<ResonatorMode, 3> reset{{
+        {360.0 * v, 1.7, 0.65f},
+        {2650.0 * v, 2.5, 0.95f},
+        {5200.0 * v, 2.3, 0.70f},
+    }};
+    add_resonator_impact(buf.samples, sr, 0, 0.036, 0.45, 5.8, reset, 0.92f, rng);
+
+    finalize_buffer(buf.samples, sr, 0.65f);
+    return buf;
+}
+
+// Helper unifying slot population across synthesized switch presets.
+void populate_common_slots(SoundBank& bank,
+                           double sample_rate,
+                           double aux_pitch,
+                           double stab_pitch,
+                           const std::function<SampleBuffer(double, uint32_t, bool)>& key_up_fn) {
+    for (uint32_t v = 0; v < 4; ++v) {
+        bank.add_sample(kSlotKeyUp, key_up_fn(sample_rate, v, false));
+        bank.add_sample(kSlotModifierUp, key_up_fn(sample_rate, v, true));
+    }
+    for (uint32_t v = 0; v < 3; ++v) {
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Space),
+                        synth_buckling_space(sample_rate, v));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Backspace),
+                        synth_buckling_stabilized(sample_rate, v, 1.03 * stab_pitch, 0.075));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::ForwardDelete),
+                        synth_buckling_stabilized(sample_rate, v, 1.08 * stab_pitch, 0.070));
+    }
+    for (uint32_t v = 0; v < 2; ++v) {
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Tab),
+                        synth_buckling_stabilized(sample_rate, v, 0.98 * stab_pitch, 0.078));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::ModifierShift),
+                        synth_buckling_stabilized(sample_rate, v, 0.95 * stab_pitch, 0.082));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::ModifierControl),
+                        synth_buckling_stabilized(sample_rate, v, 0.90 * stab_pitch, 0.084));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::ModifierOption),
+                        synth_buckling_stabilized(sample_rate, v, 1.00 * stab_pitch, 0.076));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::ModifierCommand),
+                        synth_buckling_stabilized(sample_rate, v, 0.93 * stab_pitch, 0.080));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::CapsLock),
+                        synth_buckling_stabilized(sample_rate, v, 1.04 * stab_pitch, 0.078));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::FnGlobe),
+                        synth_buckling_aux(sample_rate, v, 1.06 * aux_pitch));
+    }
+    bank.add_sample(kSlotMarginBell, synth_margin_bell(sample_rate));
+
+    for (uint32_t v = 0; v < 3; ++v) {
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Escape),
+                        synth_buckling_aux(sample_rate, v, 1.08 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Arrow),
+                        synth_buckling_aux(sample_rate, v, 0.98 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::Navigation),
+                        synth_buckling_aux(sample_rate, v, 0.95 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::FunctionKey),
+                        synth_buckling_aux(sample_rate, v, 1.04 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::MediaVolume),
+                        synth_buckling_aux(sample_rate, v, 1.12 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::MediaBrightness),
+                        synth_buckling_aux(sample_rate, v, 1.15 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::MediaPlayback),
+                        synth_buckling_aux(sample_rate, v, 1.10 * aux_pitch));
+        bank.add_sample(static_cast<uint16_t>(KeyCategory::SystemAux),
+                        synth_buckling_aux(sample_rate, v, 1.05 * aux_pitch));
+    }
+}
+
 }  // namespace
 
 std::unique_ptr<SoundBank> synthesize_builtin_buckling_bank(double sample_rate) {
     auto bank = std::make_unique<SoundBank>("buckling-dsp", sample_rate);
-
     for (uint32_t v = 0; v < 8; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
                          synth_buckling_normal(sample_rate, v));
     }
-    for (uint32_t v = 0; v < 4; ++v) {
-        bank->add_sample(kSlotKeyUp, synth_buckling_key_up(sample_rate, v, false));
-        bank->add_sample(kSlotModifierUp, synth_buckling_key_up(sample_rate, v, true));
-    }
-    for (uint32_t v = 0; v < 3; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Space),
-                         synth_buckling_space(sample_rate, v));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Backspace),
-                         synth_buckling_stabilized(sample_rate, v, 1.03, 0.075));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ForwardDelete),
-                         synth_buckling_stabilized(sample_rate, v, 1.08, 0.070));
-    }
     for (uint32_t v = 0; v < 2; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
                          synth_buckling_stabilized(sample_rate, v, 0.94, 0.088));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Tab),
-                         synth_buckling_stabilized(sample_rate, v, 0.98, 0.078));
     }
-    bank->add_sample(kSlotMarginBell, synth_margin_bell(sample_rate));
-
-    for (uint32_t v = 0; v < 2; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierShift),
-                         synth_buckling_stabilized(sample_rate, v, 0.95, 0.082));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierControl),
-                         synth_buckling_stabilized(sample_rate, v, 0.90, 0.084));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierOption),
-                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.076));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierCommand),
-                         synth_buckling_stabilized(sample_rate, v, 0.93, 0.080));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::CapsLock),
-                         synth_buckling_stabilized(sample_rate, v, 1.04, 0.078));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::FnGlobe),
-                         synth_buckling_aux(sample_rate, v, 1.06));
-    }
-
-    for (uint32_t v = 0; v < 3; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Escape),
-                         synth_buckling_aux(sample_rate, v, 1.08));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Arrow),
-                         synth_buckling_aux(sample_rate, v, 0.98));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Navigation),
-                         synth_buckling_aux(sample_rate, v, 0.95));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::FunctionKey),
-                         synth_buckling_aux(sample_rate, v, 1.04));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaVolume),
-                         synth_buckling_aux(sample_rate, v, 1.12));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaBrightness),
-                         synth_buckling_aux(sample_rate, v, 1.15));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaPlayback),
-                         synth_buckling_aux(sample_rate, v, 1.10));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::SystemAux),
-                         synth_buckling_aux(sample_rate, v, 1.05));
-    }
-
+    populate_common_slots(*bank, sample_rate, 1.0, 1.0, synth_buckling_key_up);
     return bank;
 }
 
 std::unique_ptr<SoundBank> synthesize_builtin_typewriter_bank(double sample_rate) {
     auto bank = std::make_unique<SoundBank>("typewriter", sample_rate);
-
     for (uint32_t v = 0; v < 8; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
                          synth_typewriter_normal(sample_rate, v));
     }
-    for (uint32_t v = 0; v < 4; ++v) {
-        bank->add_sample(kSlotKeyUp, synth_buckling_key_up(sample_rate, v, false));
-        bank->add_sample(kSlotModifierUp, synth_buckling_key_up(sample_rate, v, true));
-    }
-    for (uint32_t v = 0; v < 3; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Space),
-                         synth_buckling_space(sample_rate, v));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Backspace),
-                         synth_buckling_stabilized(sample_rate, v, 1.06, 0.072));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ForwardDelete),
-                         synth_buckling_stabilized(sample_rate, v, 1.10, 0.070));
-    }
     for (uint32_t v = 0; v < 2; ++v) {
         bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
                          synth_typewriter_return(sample_rate, v));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Tab),
-                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.090));
     }
-    bank->add_sample(kSlotMarginBell, synth_margin_bell(sample_rate));
+    populate_common_slots(*bank, sample_rate, 1.02, 1.0, synth_buckling_key_up);
+    return bank;
+}
 
+std::unique_ptr<SoundBank> synthesize_builtin_topre_bank(double sample_rate) {
+    auto bank = std::make_unique<SoundBank>("topre", sample_rate);
+    for (uint32_t v = 0; v < 8; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
+                         synth_topre_normal(sample_rate, v));
+    }
     for (uint32_t v = 0; v < 2; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierShift),
-                         synth_buckling_stabilized(sample_rate, v, 0.94, 0.085));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierControl),
-                         synth_buckling_stabilized(sample_rate, v, 0.89, 0.085));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierOption),
-                         synth_buckling_stabilized(sample_rate, v, 1.00, 0.080));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::ModifierCommand),
-                         synth_buckling_stabilized(sample_rate, v, 0.92, 0.082));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::CapsLock),
-                         synth_buckling_stabilized(sample_rate, v, 1.05, 0.080));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::FnGlobe),
-                         synth_buckling_aux(sample_rate, v, 1.08));
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
+                         synth_buckling_stabilized(sample_rate, v, 0.78, 0.075));
     }
+    populate_common_slots(*bank, sample_rate, 0.78, 0.82,
+                          [](double sr, uint32_t v, bool) { return synth_topre_up(sr, v); });
+    return bank;
+}
 
-    for (uint32_t v = 0; v < 3; ++v) {
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Escape),
-                         synth_buckling_aux(sample_rate, v, 1.10));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Arrow),
-                         synth_buckling_aux(sample_rate, v, 0.98));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::Navigation),
-                         synth_buckling_aux(sample_rate, v, 0.95));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::FunctionKey),
-                         synth_buckling_aux(sample_rate, v, 1.05));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaVolume),
-                         synth_buckling_aux(sample_rate, v, 1.15));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaBrightness),
-                         synth_buckling_aux(sample_rate, v, 1.18));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::MediaPlayback),
-                         synth_buckling_aux(sample_rate, v, 1.12));
-        bank->add_sample(static_cast<uint16_t>(KeyCategory::SystemAux),
-                         synth_buckling_aux(sample_rate, v, 1.06));
+std::unique_ptr<SoundBank> synthesize_builtin_linear_bank(double sample_rate) {
+    auto bank = std::make_unique<SoundBank>("linear", sample_rate);
+    for (uint32_t v = 0; v < 8; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
+                         synth_linear_normal(sample_rate, v));
     }
+    for (uint32_t v = 0; v < 2; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
+                         synth_buckling_stabilized(sample_rate, v, 0.85, 0.070));
+    }
+    populate_common_slots(*bank, sample_rate, 0.85, 0.88,
+                          [](double sr, uint32_t v, bool) { return synth_linear_up(sr, v); });
+    return bank;
+}
 
+std::unique_ptr<SoundBank> synthesize_builtin_mx_blue_bank(double sample_rate) {
+    auto bank = std::make_unique<SoundBank>("mx-blue", sample_rate);
+    for (uint32_t v = 0; v < 8; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::NormalKey),
+                         synth_mx_blue_normal(sample_rate, v));
+    }
+    for (uint32_t v = 0; v < 2; ++v) {
+        bank->add_sample(static_cast<uint16_t>(KeyCategory::Return),
+                         synth_buckling_stabilized(sample_rate, v, 1.04, 0.082));
+    }
+    populate_common_slots(*bank, sample_rate, 1.12, 1.05,
+                          [](double sr, uint32_t v, bool) { return synth_mx_blue_up(sr, v); });
     return bank;
 }
 
