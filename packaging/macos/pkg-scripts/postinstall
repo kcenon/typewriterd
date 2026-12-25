@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_CTL="/Applications/TypewriterDaemon.app/Contents/MacOS/typewriterctl"
+LINK_DIR="/usr/local/bin"
+
+if [[ -x "$APP_CTL" ]]; then
+    mkdir -p "$LINK_DIR" 2>/dev/null || true
+    if [[ -d "$LINK_DIR" && -w "$LINK_DIR" ]]; then
+        ln -sf "$APP_CTL" "$LINK_DIR/typewriterctl" || true
+    fi
+fi
+
+exit 0

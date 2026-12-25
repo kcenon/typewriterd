@@ -30,6 +30,18 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "TYPEWRITERD_ENABLE_SANITIZERS": "ON"
       }
+    },
+    {
+      "name": "macos-universal",
+      "displayName": "macOS Universal Release (arm64 + x86_64)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/macos-universal",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "arm64;x86_64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "TYPEWRITERD_ENABLE_SANITIZERS": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -44,6 +56,10 @@
     {
       "name": "macos-asan",
       "configurePreset": "macos-asan"
+    },
+    {
+      "name": "macos-universal",
+      "configurePreset": "macos-universal"
     }
   ],
   "testPresets": [
@@ -64,6 +80,13 @@
     {
       "name": "macos-asan",
       "configurePreset": "macos-asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-universal",
+      "configurePreset": "macos-universal",
       "output": {
         "outputOnFailure": true
       }

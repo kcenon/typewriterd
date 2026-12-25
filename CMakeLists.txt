@@ -81,6 +81,7 @@ target_link_libraries(typewriter_platform_macos PUBLIC
     "-framework Carbon"
     "-framework Foundation"
     "-framework AppKit"
+    "-framework ServiceManagement"
 )
 
 add_executable(typewriterd
@@ -111,6 +112,8 @@ set_target_properties(typewriterd PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${TYPEWRITERD_BUNDLE_DIR}/Contents/MacOS"
 )
 
+add_dependencies(typewriterd typewriterctl)
+
 add_custom_command(TARGET typewriterd POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "${TYPEWRITERD_BUNDLE_DIR}/Contents/MacOS"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${TYPEWRITERD_BUNDLE_DIR}/Contents/Resources"
@@ -123,6 +126,9 @@ add_custom_command(TARGET typewriterd POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/AppIcon.icns"
         "${TYPEWRITERD_BUNDLE_DIR}/Contents/Resources/AppIcon.icns"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:typewriterctl>"
+        "${TYPEWRITERD_BUNDLE_DIR}/Contents/MacOS/typewriterctl"
     COMMENT "Assembling TypewriterDaemon.app bundle metadata"
 )
 

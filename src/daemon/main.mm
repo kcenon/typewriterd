@@ -123,6 +123,33 @@ void print_permissions() {
               << "secure_event_input=" << (secure_input ? "active" : "inactive") << '\n';
 }
 
+std::filesystem::path bundled_packs_dir() {
+    NSString* res_path = [[NSBundle mainBundle] resourcePath];
+    if (!res_path || res_path.length == 0) {
+        return {};
+    }
+    return std::filesystem::path(res_path.UTF8String) / "packs";
+}
+
+std::filesystem::path resolve_pack_dir(const std::filesystem::path& user_packs_root,
+                                       const std::string& pack_name) {
+    std::error_code ec;
+    if (!user_packs_root.empty()) {
+        const auto user_dir = user_packs_root / pack_name;
+        if (std::filesystem::exists(user_dir / "pack.json", ec)) {
+            return user_dir;
+        }
+    }
+    const auto bundled_root = bundled_packs_dir();
+    if (!bundled_root.empty()) {
+        const auto bundled_dir = bundled_root / pack_name;
+        if (std::filesystem::exists(bundled_dir / "pack.json", ec)) {
+            return bundled_dir;
+        }
+    }
+    return user_packs_root / pack_name;
+}
+
 std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
     const typewriter::Config& cfg,
     std::string& err) {
@@ -138,8 +165,9 @@ std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
                               : std::filesystem::path(cfg.packs_dir);
 
     if (cfg.pack_name.empty() || cfg.pack_name == "buckling" || cfg.pack_name == "builtin") {
-        const std::filesystem::path buckling_dir = packs_root / "buckling";
-        if (std::filesystem::exists(buckling_dir / "pack.json")) {
+        const std::filesystem::path buckling_dir = resolve_pack_dir(packs_root, "buckling");
+        std::error_code ec;
+        if (std::filesystem::exists(buckling_dir / "pack.json", ec)) {
             auto loaded = typewriter::load_sound_pack(
                 buckling_dir,
                 typewriter::kCanonicalSampleRate,
@@ -160,7 +188,7 @@ std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
         return typewriter::synthesize_builtin_buckling_bank(typewriter::kCanonicalSampleRate);
     }
 
-    const std::filesystem::path pack_dir = packs_root / cfg.pack_name;
+    const std::filesystem::path pack_dir = resolve_pack_dir(packs_root, cfg.pack_name);
     return typewriter::load_sound_pack(
         pack_dir,
         typewriter::kCanonicalSampleRate,
@@ -367,6 +395,9 @@ public:
         }
 
         if (!opts_.no_input) {
+            if (!CGPreflightListenEventAccess()) {
+                (void)CGRequestListenEventAccess();
+            }
             if (!input_.start([this](const typewriter::KeyEvent& ev) { on_key_event(ev); }, err)) {
                 shutdown();
                 return false;
@@ -473,16 +504,25 @@ private:
         const std::filesystem::path packs_root =
             cfg_.packs_dir.empty() ? typewriter::default_packs_dir()
                                   : std::filesystem::path(cfg_.packs_dir);
-        std::error_code ec;
-        if (std::filesystem::exists(packs_root, ec)) {
-            for (const auto& entry : std::filesystem::directory_iterator(packs_root, ec)) {
+        auto scan_packs = [&](const std::filesystem::path& dir) {
+            std::error_code ec;
+            if (dir.empty() || !std::filesystem::exists(dir, ec)) {
+                return;
+            }
+            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
                 if (entry.is_directory(ec) &&
                     std::filesystem::exists(entry.path() / "pack.json", ec)) {
-                    snap.available_packs.push_back(entry.path().filename().string());
+                    const std::string name = entry.path().filename().string();
+                    if (std::find(snap.available_packs.begin(), snap.available_packs.end(), name) ==
+                        snap.available_packs.end()) {
+                        snap.available_packs.push_back(name);
+                    }
                 }
             }
-            std::sort(snap.available_packs.begin(), snap.available_packs.end());
-        }
+        };
+        scan_packs(packs_root);
+        scan_packs(bundled_packs_dir());
+        std::sort(snap.available_packs.begin(), snap.available_packs.end());
         return snap;
     }
 

@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
+#import <ServiceManagement/ServiceManagement.h>
 
 #include "platform/macos/macos_status_bar.hpp"
 
@@ -28,6 +29,7 @@ struct MacOSStatusBar::Impl {
 - (void)handleSelectPack:(NSMenuItem*)sender;
 - (void)handleSetVolume:(NSMenuItem*)sender;
 - (void)handleTestKey:(NSMenuItem*)sender;
+- (void)handleToggleLoginItem:(id)sender;
 - (void)handleOpenPermissions:(id)sender;
 - (void)handleReload:(id)sender;
 - (void)handleQuit:(id)sender;
@@ -155,6 +157,26 @@ NSString* display_title_for_pack(const std::string& pack) {
         @"x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"];
     if (url) {
         [[NSWorkspace sharedWorkspace] openURL:url];
+    }
+}
+
+- (void)handleToggleLoginItem:(id)sender {
+    (void)sender;
+    if (@available(macOS 13.0, *)) {
+        SMAppService* service = [SMAppService mainAppService];
+        const SMAppServiceStatus st = service.status;
+        NSError* err = nil;
+        if (st == SMAppServiceStatusEnabled) {
+            (void)[service unregisterAndReturnError:&err];
+        } else if (st == SMAppServiceStatusRequiresApproval) {
+            [SMAppService openSystemSettingsLoginItems];
+        } else {
+            if (![service registerAndReturnError:&err]) {
+                if (service.status == SMAppServiceStatusRequiresApproval) {
+                    [SMAppService openSystemSettingsLoginItems];
+                }
+            }
+        }
     }
 }
 
@@ -322,6 +344,22 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     [menu addItem:test_root];
 
     [menu addItem:[NSMenuItem separatorItem]];
+
+    if (@available(macOS 13.0, *)) {
+        SMAppService* service = [SMAppService mainAppService];
+        const SMAppServiceStatus st = service.status;
+        NSString* login_title = (st == SMAppServiceStatusRequiresApproval)
+                                    ? @"Launch at Login (Approve in Settings...)"
+                                    : @"Launch at Login";
+        NSMenuItem* login_item = [[NSMenuItem alloc] initWithTitle:login_title
+                                                            action:@selector(handleToggleLoginItem:)
+                                                     keyEquivalent:@""];
+        login_item.target = menu_delegate;
+        if (st == SMAppServiceStatusEnabled) {
+            login_item.state = NSControlStateValueOn;
+        }
+        [menu addItem:login_item];
+    }
 
     NSMenuItem* perm_item = [[NSMenuItem alloc]
         initWithTitle:(snap.cg_granted ? @"Input Monitoring Settings..."

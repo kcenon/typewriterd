@@ -36,6 +36,26 @@ cmake --build --preset macos-release
 ./scripts/sign-bundle.sh build/macos-release/TypewriterDaemon.app
 ```
 
+## Building Distributable Packages (`.dmg` / `.pkg` / `.zip`)
+
+To build a self-contained **Universal macOS (`arm64` + `x86_64`)** distribution bundle embedding `typewriterctl`, `AppIcon.icns`, and the default IBM Model M sound pack:
+
+```bash
+./scripts/package-release.sh
+```
+
+This creates the following artifacts under `dist/`:
+- `TypewriterDaemon-<version>-macos-universal.dmg` (drag-and-drop image to `/Applications`)
+- `TypewriterDaemon-<version>-macos-universal.pkg` (installer placing `TypewriterDaemon.app` in `/Applications` and symlinking `/usr/local/bin/typewriterctl`)
+- `TypewriterDaemon-<version>-macos-universal.zip` (portable zipped `.app` bundle)
+- `SHA256SUMS.txt`
+
+Options & code-signing environment variables:
+- `--arch arm64`: build Apple Silicon-only release packages.
+- `--dsp-only`: omit the GPL-2.0 Model M WAV pack and ship strictly the zero-dependency built-in `buckling-dsp` synthesizer.
+- `SIGN_IDENTITY="Developer ID Application: ..."` / `INSTALLER_SIGN_IDENTITY="Developer ID Installer: ..."`: sign app, DMG, and PKG with Hardened Runtime (`packaging/macos/entitlements.plist`).
+- `NOTARY_PROFILE="<keychain-profile>"`: automatically submit and staple `.dmg` and `.pkg` via `xcrun notarytool` when `SIGN_IDENTITY` is set.
+
 ## Diagnostics & Local Run
 
 ```bash
