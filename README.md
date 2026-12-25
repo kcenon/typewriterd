@@ -4,20 +4,21 @@
 
 Low-latency, privacy-preserving macOS background typewriter sound daemon written in C++20 and Objective-C++ with CMake.
 
-[Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md)
+[Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md) | [v0.2.0 Roadmap](docs/improvement-plan-v0.2.md)
 
 ## Features
 
 - **System-wide input observation**: Captures keystrokes across all macOS applications using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`.
+- **Smart Auto-Mute & context awareness**: Optional automatic mute when output falls back to internal MacBook speakers (`mute_on_builtin_speaker`), when any microphone input stream becomes active (`mute_on_mic_active`), or per-application using privacy-preserving bundle ID matching (`app_rules`), plus instant toggle hotkey (`Ctrl+Opt+Cmd+M`).
 - **Full special-key & repeat coverage**:
   - Standard typing keys, Space, Return/Numpad Enter, Backspace, Forward Delete, Tab, Escape, Arrow/Navigation keys, F1-F20.
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
-  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting and de-clicked voice stealing) and OS key-hold auto-repeat with configurable rate limit.
-- **IBM Model M buckling spring default + custom sound packs**: Defaults to `"buckling"` (automatically loads authentic recorded IBM Model M samples when installed via `scripts/install-buckling-pack.sh`, or falls back seamlessly to the zero-dependency built-in `"buckling-dsp"` synthesizer). Also includes a `"typewriter"` preset and supports custom WAV/CAF/AIFF/M4A sound packs.
-- **Native macOS bundle & menu bar icon**: Includes `AppIcon.icns` (regenerated via `./scripts/build-icns.sh`) and a template `NSStatusItem` menu bar icon for quick mute/pause, pack switching, volume adjustment, and Input Monitoring access (pass `--no-menubar` to hide).
+  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, and RT-safe stereo `room_resonance`).
+- **IBM Model M default + 5 built-in presets + pack importer**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside built-in `"typewriter"`, `"topre"`, `"linear"`, and `"mx-blue"` presets, automatic loudness normalization (`normalize_packs`), and Mechvibes/Bucklespring `typewriterctl import-pack`.
+- **Native macOS bundle, Preferences UI & EN/KO menu bar**: Includes `AppIcon.icns`, continuous inline volume slider in `NSMenu`, native AppKit Preferences window (`Cmd+,`), `SMAppService` Launch at Login, automatic English/Korean UI localization, explicit-click update check, and automatic `config.json` hot-reload.
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
-- **Privacy by design**: Inspects only hardware key codes and action types (`down`/`up`/`repeat`). Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
+- **Privacy by design**: Inspects only hardware key codes, action types (`down`/`up`/`repeat`), and frontmost application bundle identifiers. Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
 
 ## Quick Setup & Menu Bar Guide
 
@@ -31,13 +32,13 @@ See [docs/installation.md](docs/installation.md) for prebuilt `.dmg`/`.pkg` down
 
 ![Real-Time Audio Pipeline and Threading Architecture](docs/images/architecture.png)
 
-Keystrokes are captured passively on a single `QOS_CLASS_USER_INTERACTIVE` runloop (`CGEventTap` + `IOHIDManager`), deduplicated across a 15 ms window in `KeyRouter`, passed across a wait-free 512-entry `SpscRingBuffer`, and mixed across 64 voices with soft limiting inside `PolyphonicMixer` directly in the CoreAudio render callback. See [docs/architecture.md](docs/architecture.md) for thread-by-thread details.
+Keystrokes are captured passively on a single `QOS_CLASS_USER_INTERACTIVE` runloop (`CGEventTap` + `IOHIDManager`), deduplicated across a 15 ms window in `KeyRouter` (with cadence velocity dynamics), passed across a wait-free 512-entry `SpscRingBuffer`, and mixed across 64 voices with stereo early reflections and soft limiting inside `PolyphonicMixer` directly in the CoreAudio render callback. See [docs/architecture.md](docs/architecture.md) for thread-by-thread details, HAL context monitors, and hot-reload architecture.
 
 ## Sound Packs & Measured Acoustics
 
 ![Measured Acoustic Waveforms](docs/images/waveforms.png)
 
-`typewriterd` ships with authentic IBM Model M buckling-spring samples (`buckling`) plus zero-dependency physical synthesizers (`buckling-dsp`, `typewriter`) and custom `pack.json` packs. See [docs/sound-packs.md](docs/sound-packs.md) for the full 23-slot schema and `config.json` reference.
+`typewriterd` ships with authentic IBM Model M buckling-spring samples (`buckling`) plus five zero-dependency physical synthesizers (`buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`), peak loudness normalization, and Mechvibes/Bucklespring `import-pack` conversion. See [docs/sound-packs.md](docs/sound-packs.md) for the full 23-slot schema and `config.json` reference.
 
 ## Build & Test
 
@@ -74,6 +75,8 @@ This creates the following artifacts under `dist/`:
 - `TypewriterDaemon-<version>-macos-universal.zip` (portable zipped `.app` bundle)
 - `SHA256SUMS.txt`
 
+A Homebrew Cask template is maintained at [`packaging/homebrew/typewriterdaemon.rb`](packaging/homebrew/typewriterdaemon.rb) and can be updated from `dist/SHA256SUMS.txt` using `./scripts/generate-homebrew-cask.sh`.
+
 Options & code-signing environment variables:
 - `--arch arm64`: build Apple Silicon-only release packages.
 - `--dsp-only`: omit the GPL-2.0 Model M WAV pack and ship strictly the zero-dependency built-in `buckling-dsp` synthesizer.
@@ -101,9 +104,12 @@ typewriterctl pause
 typewriterctl resume
 typewriterctl toggle
 typewriterctl volume 75
+typewriterctl packs
 typewriterctl pack buckling
-typewriterctl pack buckling-dsp
-typewriterctl pack typewriter
+typewriterctl pack topre
+typewriterctl set mute_on_builtin_speaker on
+typewriterctl set room_resonance 0.2
+typewriterctl import-pack ~/Downloads/mechvibes-pack --name my-pack
 typewriterctl reload
 typewriterctl test return
 typewriterctl test bell
@@ -137,10 +143,17 @@ This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklesp
   "auto_repeat_gain": 0.85,
   "max_repeat_hz": 35,
   "stereo_pan_strength": 0.5,
+  "velocity_dynamics": 0.25,
+  "room_resonance": 0.15,
+  "normalize_packs": true,
+  "mute_on_builtin_speaker": false,
+  "mute_on_mic_active": false,
+  "toggle_hotkey_enabled": true,
   "margin_bell_mode": "off",
   "margin_bell_column": 72,
   "idle_timeout_ms": 15000,
-  "preferred_buffer_frames": 128
+  "preferred_buffer_frames": 128,
+  "app_rules": {}
 }
 ```
 
