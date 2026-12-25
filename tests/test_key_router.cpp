@@ -116,3 +116,26 @@ TEST_CASE("KeyRouter round-robin anti-machine-gun and margin bell") {
     REQUIRE(router.route(ret, *bank, out.data(), out.size()) == 1);
     REQUIRE(router.current_column() == 0);
 }
+
+TEST_CASE("KeyRouter velocity dynamics stays within bounded range") {
+    auto bank = typewriter::synthesize_builtin_buckling_bank();
+    typewriter::Config cfg;
+    cfg.velocity_dynamics = 1.0f;
+    cfg.key_up_enabled = false;
+    cfg.margin_bell_mode = typewriter::MarginBellMode::Off;
+    typewriter::KeyRouter router(cfg);
+
+    std::array<typewriter::SoundTrigger, 4> out{};
+    const typewriter::KeyEvent k1{
+        1, typewriter::KeyCategory::NormalKey, typewriter::KeyAction::Down,
+        typewriter::InputSource::CGEventTap, 100'000'000ULL, 0.0f};
+    const typewriter::KeyEvent k2{
+        2, typewriter::KeyCategory::NormalKey, typewriter::KeyAction::Down,
+        typewriter::InputSource::CGEventTap, 145'000'000ULL, 0.0f};
+    REQUIRE(router.route(k1, *bank, out.data(), out.size()) == 1);
+    REQUIRE(router.route(k2, *bank, out.data(), out.size()) == 1);
+    REQUIRE(out[0].gain >= 0.85f);
+    REQUIRE(out[0].gain <= 1.25f);
+    REQUIRE(out[0].pitch_ratio >= 0.94f);
+    REQUIRE(out[0].pitch_ratio <= 1.07f);
+}

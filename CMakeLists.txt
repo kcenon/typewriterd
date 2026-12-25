@@ -36,6 +36,7 @@ add_library(typewriter_core STATIC
     src/audio/sound_bank.cpp
     src/audio/typewriter_synth.cpp
     src/audio/wav_loader.cpp
+    src/audio/pack_importer.cpp
     src/audio/polyphonic_mixer.cpp
     src/ipc/control_protocol.cpp
 )
@@ -156,6 +157,7 @@ add_executable(typewriter_tests
     tests/test_key_router.cpp
     tests/test_polyphonic_mixer.cpp
     tests/test_synth_and_wav.cpp
+    tests/test_pack_importer.cpp
     tests/test_config.cpp
     tests/test_macos_keycode_map.cpp
     tests/test_ipc_protocol.cpp

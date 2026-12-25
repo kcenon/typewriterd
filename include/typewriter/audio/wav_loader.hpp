@@ -37,6 +37,7 @@ using FallbackDecoderFn = std::function<bool(
     const std::filesystem::path& pack_dir,
     double target_sr,
     const FallbackDecoderFn& fallback_decoder,
-    std::string& err);
+    std::string& err,
+    bool normalize = true);
 
 }  // namespace typewriter

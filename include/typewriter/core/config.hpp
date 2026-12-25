@@ -4,7 +4,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
+#include <string_view>
 
 namespace typewriter {
 
@@ -19,13 +21,25 @@ struct Config {
     float auto_repeat_gain = 0.85f;
     float max_repeat_hz = 35.0f;
     float stereo_pan_strength = 0.50f;
+    float velocity_dynamics = 0.25f;
+    float room_resonance = 0.15f;
+    bool normalize_packs = true;
+    bool mute_on_builtin_speaker = false;
+    bool mute_on_mic_active = false;
+    bool toggle_hotkey_enabled = true;
     MarginBellMode margin_bell_mode = MarginBellMode::Off;
     uint32_t margin_bell_column = 72;
     uint32_t idle_timeout_ms = 15000;
     uint32_t preferred_buffer_frames = 128;
+    std::map<std::string, std::string> app_rules;
 };
 
 void clamp_config(Config& cfg) noexcept;
+
+// Resolves exact bundle ID match first, then longest prefix* wildcard match.
+[[nodiscard]] bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
+                                     std::string_view bundle_id,
+                                     std::string& out_value);
 
 [[nodiscard]] std::filesystem::path default_config_path();
 [[nodiscard]] std::filesystem::path default_packs_dir();

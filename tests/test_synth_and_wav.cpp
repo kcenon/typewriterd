@@ -56,11 +56,16 @@ void write_custom_wav_24bit(const std::filesystem::path& p, uint32_t sr, size_t 
 
 }  // namespace
 
-TEST_CASE("Built-in buckling and typewriter synths cover all categories with bounded audio") {
-    for (int mode = 0; mode < 2; ++mode) {
-        auto bank = (mode == 0)
-                        ? typewriter::synthesize_builtin_buckling_bank(48000.0)
-                        : typewriter::synthesize_builtin_typewriter_bank(48000.0);
+TEST_CASE("Built-in buckling, typewriter, topre, linear, and mx-blue synths cover all slots") {
+    for (int mode = 0; mode < 5; ++mode) {
+        std::unique_ptr<typewriter::SoundBank> bank;
+        switch (mode) {
+            case 0: bank = typewriter::synthesize_builtin_buckling_bank(48000.0); break;
+            case 1: bank = typewriter::synthesize_builtin_typewriter_bank(48000.0); break;
+            case 2: bank = typewriter::synthesize_builtin_topre_bank(48000.0); break;
+            case 3: bank = typewriter::synthesize_builtin_linear_bank(48000.0); break;
+            default: bank = typewriter::synthesize_builtin_mx_blue_bank(48000.0); break;
+        }
         REQUIRE(bank != nullptr);
         for (uint16_t s = 0; s < typewriter::kTotalSoundSlots; ++s) {
             REQUIRE(bank->raw_variant_count(s) >= 1);
@@ -76,6 +81,40 @@ TEST_CASE("Built-in buckling and typewriter synths cover all categories with bou
             REQUIRE(peak <= 1.0f);
         }
     }
+}
+
+TEST_CASE("WavLoader peak normalization scales quiet packs cleanly") {
+    const std::filesystem::path dir =
+        std::filesystem::path(TYPEWRITERD_TEST_BUILD_DIR) / "test_norm_tmp";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    std::vector<float> quiet_stereo(480 * 2, 0.0f);
+    for (size_t i = 0; i < 480; ++i) {
+        const float s = 0.10f * std::sin(static_cast<float>(i) * 0.25f);
+        quiet_stereo[i * 2] = s;
+        quiet_stereo[i * 2 + 1] = s;
+    }
+    REQUIRE(typewriter::write_wav_file(dir / "quiet.wav", quiet_stereo.data(), 480, 48000.0));
+    {
+        std::ofstream manifest(dir / "pack.json", std::ios::trunc);
+        manifest << R"({"name":"norm_test","normal":["quiet.wav"]})";
+    }
+
+    std::string err;
+    auto bank_norm = typewriter::load_sound_pack(dir, 48000.0, nullptr, err, true);
+    REQUIRE(bank_norm != nullptr);
+    const auto* buf = bank_norm->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0);
+    REQUIRE(buf != nullptr);
+    float peak = 0.0f;
+    for (float v : buf->samples) {
+        peak = std::max(peak, std::abs(v));
+    }
+    // 0.10f * 4.0f (clamped max gain) = 0.40f
+    REQUIRE(peak > 0.35f);
+
+    std::filesystem::remove_all(dir, ec);
 }
 
 TEST_CASE("WavLoader loads 16-bit, 24-bit resampled, and partial sound pack") {

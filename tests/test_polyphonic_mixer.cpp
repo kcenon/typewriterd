@@ -82,3 +82,29 @@ TEST_CASE("PolyphonicMixer concurrent render and epoch bank swap") {
     render_thread.join();
     REQUIRE(mixer.render_epoch() >= 10);
 }
+
+TEST_CASE("PolyphonicMixer early reflection room resonance decays cleanly") {
+    auto bank = typewriter::synthesize_builtin_topre_bank();
+    typewriter::PolyphonicMixer mixer(std::move(bank), 0.90f);
+    mixer.set_room_resonance(0.55f);
+    REQUIRE(std::abs(mixer.room_resonance() - 0.55f) < 1e-6f);
+
+    REQUIRE(mixer.enqueue(typewriter::SoundTrigger{
+        static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0, 1.0f, 1.0f, -0.2f}));
+
+    std::vector<float> l(256, 0.0f);
+    std::vector<float> r(256, 0.0f);
+    double total_energy = 0.0;
+    for (int b = 0; b < 50; ++b) {
+        mixer.render(l.data(), r.data(), 256);
+        for (size_t i = 0; i < 256; ++i) {
+            REQUIRE(std::isfinite(l[i]));
+            REQUIRE(std::isfinite(r[i]));
+            REQUIRE(std::abs(l[i]) <= 1.0f);
+            REQUIRE(std::abs(r[i]) <= 1.0f);
+            total_energy += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+        }
+    }
+    REQUIRE(total_energy > 0.5);
+    REQUIRE(mixer.silent_frames() > 500);
+}

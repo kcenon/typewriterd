@@ -16,6 +16,7 @@ class PolyphonicMixer {
 public:
     static constexpr size_t kMaxVoices = 64;
     static constexpr size_t kQueueCapacity = 512;
+    static constexpr size_t kReflDelaySize = 4096;
 
     explicit PolyphonicMixer(std::unique_ptr<SoundBank> initial_bank = nullptr,
                              float master_gain = 0.80f);
@@ -34,6 +35,9 @@ public:
 
     void set_master_gain(float gain) noexcept;
     [[nodiscard]] float master_gain() const noexcept;
+
+    void set_room_resonance(float amount) noexcept;
+    [[nodiscard]] float room_resonance() const noexcept;
 
     void set_output_sample_rate(double sample_rate) noexcept;
     [[nodiscard]] double output_sample_rate() const noexcept;
@@ -63,16 +67,22 @@ private:
 
     SpscRingBuffer<SoundTrigger, kQueueCapacity> queue_{};
     std::array<Voice, kMaxVoices> voices_{};
+    std::array<float, kReflDelaySize> refl_buf_l_{};
+    std::array<float, kReflDelaySize> refl_buf_r_{};
 
     std::unique_ptr<SoundBank> owned_bank_;
     std::atomic<const SoundBank*> active_bank_{nullptr};
     const SoundBank* last_rendered_bank_ = nullptr;
 
     std::atomic<float> target_gain_{0.80f};
+    std::atomic<float> room_resonance_{0.0f};
     std::atomic<double> output_sample_rate_{kCanonicalSampleRate};
     float current_gain_ = 0.80f;
     float residual_l_ = 0.0f;
     float residual_r_ = 0.0f;
+    float refl_lp_l_ = 0.0f;
+    float refl_lp_r_ = 0.0f;
+    size_t refl_write_ = 0;
     uint64_t next_age_ = 1;
 
     std::atomic<uint64_t> silent_frames_{0};
