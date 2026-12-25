@@ -109,10 +109,16 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
   "stereo_pan_strength": 0.5,
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
+  "low_cut_enabled": false,
   "normalize_packs": true,
+  "remember_device_profiles": true,
+  "device_profiles": {},
   "mute_on_builtin_speaker": false,
   "mute_on_mic_active": false,
   "toggle_hotkey_enabled": true,
+  "toggle_hotkey": "ctrl+opt+cmd+m",
+  "next_pack_hotkey": "",
+  "show_session_stats": true,
   "margin_bell_mode": "off",
   "margin_bell_column": 72,
   "idle_timeout_ms": 15000,
@@ -138,10 +144,16 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
 | `stereo_pan_strength` | `0.5` | `0.0 .. 1.0` | Stereo field width (`0.0` = centered mono, `1.0` = wide left-right physical layout) |
 | `velocity_dynamics` | `0.25` | `0.0 .. 1.0` | Keystroke cadence velocity/brightness scaling (`0.0` disables cadence dynamics) |
 | `room_resonance` | `0.15` | `0.0 .. 1.0` | RT-safe stereo desk early reflection amount (`0.0` disables dry-only bypass) |
+| `low_cut_enabled` | `false` | `true` / `false` | Enables ~140 Hz 1-pole high-pass filter to reduce low-end desk boom |
 | `normalize_packs` | `true` | `true` / `false` | Peak-normalizes external WAV/audio packs toward uniform loudness |
+| `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores volume, low-cut, and pack per HAL output device UID |
+| `device_profiles` | `{}` | Map `device_uid` -> profile object | Stored per-device `volume`, `low_cut_enabled`, and `pack_name` presets |
 | `mute_on_builtin_speaker` | `false` | `true` / `false` | Automatically mutes when default output uses Mac internal speakers |
 | `mute_on_mic_active` | `false` | `true` / `false` | Automatically mutes when any CoreAudio microphone input stream is running |
-| `toggle_hotkey_enabled` | `true` | `true` / `false` | Enables global `Ctrl+Opt+Cmd+M` manual pause/resume shortcut |
+| `toggle_hotkey_enabled` | `true` | `true` / `false` | Enables global manual pause/resume shortcut |
+| `toggle_hotkey` | `"ctrl+opt+cmd+m"` | Hotkey string (`mod+...+key`) | Global pause/resume shortcut parsed by `HotkeySpec` |
+| `next_pack_hotkey` | `""` | Hotkey string or `""` | Optional global shortcut to cycle available sound packs (`""` disables) |
+| `show_session_stats` | `true` | `true` / `false` | Shows memory-only keystroke count and rolling WPM summary in the menu bar |
 | `margin_bell_mode` | `"off"` | `"off"`, `"on_return"`, `"at_column"` | Typewriter bell behavior: silent, on Return, or upon passing `margin_bell_column` |
 | `margin_bell_column` | `72` | `1 .. 240` | Column threshold used when `margin_bell_mode` is `"at_column"` |
 | `idle_timeout_ms` | `15000` | `0 .. 300000` | Silence window before `AudioOutputUnitStop()` (0 disables auto-idle stop) |

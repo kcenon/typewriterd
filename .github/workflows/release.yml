@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (defaults to git ref_name)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure build tools
+        run: |
+          which ninja >/dev/null 2>&1 || brew install ninja
+          which cmake >/dev/null 2>&1 || brew install cmake
+
+      - name: Validate shell scripts and Homebrew Cask syntax
+        run: |
+          bash -n scripts/*.sh packaging/macos/pkg-scripts/postinstall
+          ruby -c packaging/homebrew/typewriterdaemon.rb
+
+      - name: Build and run Debug unit tests
+        run: |
+          cmake --preset macos-debug
+          cmake --build --preset macos-debug
+          ctest --preset macos-debug --output-on-failure
+
+      - name: Package Universal DMG, PKG, and ZIP
+        run: |
+          ./scripts/package-release.sh --arch universal --output dist
+
+      - name: Generate Homebrew Cask from release SHA-256
+        run: |
+          ./scripts/generate-homebrew-cask.sh packaging/homebrew/typewriterdaemon.rb
+          ruby -c packaging/homebrew/typewriterdaemon.rb
+          cp packaging/homebrew/typewriterdaemon.rb dist/typewriterdaemon.rb
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          TAG_NAME="${INPUT_TAG:-${GITHUB_REF_NAME}}"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              dist/*.dmg dist/*.pkg dist/*.zip dist/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              dist/*.dmg dist/*.pkg dist/*.zip dist/SHA256SUMS.txt \
+              --title "TypewriterDaemon ${TAG_NAME}" \
+              --generate-notes
+          fi
+
+      - name: Sync Homebrew Tap repository
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "${TAP_TOKEN:-}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN secret is not configured; skipping Homebrew tap sync."
+            exit 0
+          fi
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/kcenon/homebrew-tap.git" "$WORK_DIR/tap"
+          mkdir -p "$WORK_DIR/tap/Casks"
+          cp dist/typewriterdaemon.rb "$WORK_DIR/tap/Casks/typewriterdaemon.rb"
+          cd "$WORK_DIR/tap"
+          if ! git diff --quiet -- Casks/typewriterdaemon.rb || [[ -n "$(git status --porcelain Casks/typewriterdaemon.rb)" ]]; then
+            git config user.name "kcenon-release-bot"
+            git config user.email "noreply@github.com"
+            git add Casks/typewriterdaemon.rb
+            VERSION_LINE="$(sed -n 's/^[[:space:]]*version "\([^"]*\)".*/\1/p' Casks/typewriterdaemon.rb | head -n 1)"
+            git commit -m "chore(cask): update typewriterdaemon to ${VERSION_LINE}"
+            git push origin HEAD
+          fi
