@@ -136,11 +136,17 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     }
 
     const float target_g = target_gain_.load(std::memory_order_relaxed);
+    const float boost_g = media_boost_gain_.load(std::memory_order_relaxed);
+    const float effective_target_g =
+        (target_g > 0.0f) ? std::min(target_g * boost_g, 1.45f) : 0.0f;
+    const float target_pres = presence_boost_.load(std::memory_order_relaxed);
     const float res = std::clamp(room_resonance_.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const bool use_reflection = (res > 0.001f);
     const bool use_hpf = low_cut_enabled_.load(std::memory_order_relaxed);
     constexpr double kHpfCutoffHz = 140.0;
     const float hpf_a = static_cast<float>(out_sr / (out_sr + 2.0 * std::numbers::pi * kHpfCutoffHz));
+    constexpr double kPresCutoffHz = 2800.0;
+    const float pres_a = static_cast<float>(out_sr / (out_sr + 2.0 * std::numbers::pi * kPresCutoffHz));
     constexpr size_t kMask = kReflDelaySize - 1;
     const size_t d1 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0031), 1, kMask);
     const size_t d2 = std::clamp<size_t>(static_cast<size_t>(out_sr * 0.0067), 1, kMask);
@@ -148,7 +154,8 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     bool any_active = (std::abs(residual_l_) > 1e-6f || std::abs(residual_r_) > 1e-6f);
 
     for (uint32_t f = 0; f < frames; ++f) {
-        current_gain_ += kGainSmoothAlpha * (target_g - current_gain_);
+        current_gain_ += kGainSmoothAlpha * (effective_target_g - current_gain_);
+        current_presence_ += kGainSmoothAlpha * (target_pres - current_presence_);
 
         float mix_l = residual_l_;
         float mix_r = residual_r_;
@@ -226,6 +233,23 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
             shaped_r = hpf_prev_out_r_;
         }
 
+        if (current_presence_ > 0.001f || target_pres > 0.001f) {
+            const float hi_l = pres_a * (pres_prev_out_l_ + shaped_l - pres_prev_in_l_);
+            const float hi_r = pres_a * (pres_prev_out_r_ + shaped_r - pres_prev_in_r_);
+            pres_prev_in_l_ = shaped_l;
+            pres_prev_in_r_ = shaped_r;
+            pres_prev_out_l_ = (std::abs(hi_l) < 1e-8f) ? 0.0f : hi_l;
+            pres_prev_out_r_ = (std::abs(hi_r) < 1e-8f) ? 0.0f : hi_r;
+            const float pres_scale = current_presence_ * 0.85f;
+            shaped_l += pres_prev_out_l_ * pres_scale;
+            shaped_r += pres_prev_out_r_ * pres_scale;
+        } else {
+            pres_prev_in_l_ = 0.0f;
+            pres_prev_out_l_ = 0.0f;
+            pres_prev_in_r_ = 0.0f;
+            pres_prev_out_r_ = 0.0f;
+        }
+
         out_l[f] = std::tanh(shaped_l * 0.9f);
         out_r[f] = std::tanh(shaped_r * 0.9f);
     }
@@ -241,6 +265,10 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
         hpf_prev_out_l_ = 0.0f;
         hpf_prev_in_r_ = 0.0f;
         hpf_prev_out_r_ = 0.0f;
+        pres_prev_in_l_ = 0.0f;
+        pres_prev_out_l_ = 0.0f;
+        pres_prev_in_r_ = 0.0f;
+        pres_prev_out_r_ = 0.0f;
         silent_frames_.fetch_add(frames, std::memory_order_relaxed);
     }
 
@@ -288,6 +316,22 @@ void PolyphonicMixer::set_low_cut_enabled(bool enabled) noexcept {
 
 bool PolyphonicMixer::low_cut_enabled() const noexcept {
     return low_cut_enabled_.load(std::memory_order_relaxed);
+}
+
+void PolyphonicMixer::set_media_boost_gain(float gain_mult) noexcept {
+    media_boost_gain_.store(std::clamp(gain_mult, 1.0f, 16.0f), std::memory_order_relaxed);
+}
+
+float PolyphonicMixer::media_boost_gain() const noexcept {
+    return media_boost_gain_.load(std::memory_order_relaxed);
+}
+
+void PolyphonicMixer::set_presence_boost(float amount) noexcept {
+    presence_boost_.store(std::clamp(amount, 0.0f, 1.0f), std::memory_order_relaxed);
+}
+
+float PolyphonicMixer::presence_boost() const noexcept {
+    return presence_boost_.load(std::memory_order_relaxed);
 }
 
 void PolyphonicMixer::set_output_sample_rate(double sample_rate) noexcept {

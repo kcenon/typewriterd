@@ -23,7 +23,7 @@ When `pack_name` is loaded (at startup, on `app_rules` match, or via `typewriter
 2. If not found, check the app bundle's `Contents/Resources/packs/<pack_name>/pack.json`.
 3. If `pack_name` matches a built-in synthesizer (`buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`), instantiate it directly.
 4. If `pack_name` is `"buckling"` and no external WAV directory is found, fall back seamlessly to `"buckling-dsp"`.
-5. When `normalize_packs` is enabled (`true` by default), external pack samples (excluding `margin_bell`) are uniformly peak-normalized toward `-2.85 dBFS` (`0.72f`, gain clamped to `0.25x..4.0x`) so custom packs stay consistent without altering relative key dynamics.
+5. When `normalize_packs` is enabled (`true` by default), external pack samples (excluding `margin_bell`) are uniformly normalized using the median key-down peak toward `0.85f` (gain clamped to `0.25x..4.0x`) so isolated loud key-up outliers never attenuate normal typing levels.
 
 Install or update the Model M pack manually using:
 
@@ -110,6 +110,8 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
   "low_cut_enabled": false,
+  "media_boost_enabled": true,
+  "media_boost_db": 12,
   "normalize_packs": true,
   "remember_device_profiles": true,
   "device_profiles": {},
@@ -145,7 +147,9 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
 | `velocity_dynamics` | `0.25` | `0.0 .. 1.0` | Keystroke cadence velocity/brightness scaling (`0.0` disables cadence dynamics) |
 | `room_resonance` | `0.15` | `0.0 .. 1.0` | RT-safe stereo desk early reflection amount (`0.0` disables dry-only bypass) |
 | `low_cut_enabled` | `false` | `true` / `false` | Enables ~140 Hz 1-pole high-pass filter to reduce low-end desk boom |
-| `normalize_packs` | `true` | `true` / `false` | Peak-normalizes external WAV/audio packs toward uniform loudness |
+| `media_boost_enabled` | `true` | `true` / `false` | Automatically boosts gain and click presence (~2.8 kHz) while external media/music apps play |
+| `media_boost_db` | `12.0` | `0.0 .. 24.0` | Boost amount in dB applied when external media playback is detected (respects `0%` mute) |
+| `normalize_packs` | `true` | `true` / `false` | Median-peak normalizes external WAV/audio packs toward uniform key-down loudness |
 | `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores volume, low-cut, and pack per HAL output device UID |
 | `device_profiles` | `{}` | Map `device_uid` -> profile object | Stored per-device `volume`, `low_cut_enabled`, and `pack_name` presets |
 | `mute_on_builtin_speaker` | `false` | `true` / `false` | Automatically mutes when default output uses Mac internal speakers |

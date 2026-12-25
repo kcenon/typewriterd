@@ -114,6 +114,39 @@ TEST_CASE("WavLoader peak normalization scales quiet packs cleanly") {
     // 0.10f * 4.0f (clamped max gain) = 0.40f
     REQUIRE(peak > 0.35f);
 
+    // Outlier key_up at 1.0 must not pull down moderate normal keydown samples.
+    const std::filesystem::path outlier_dir =
+        std::filesystem::path(TYPEWRITERD_TEST_BUILD_DIR) / "test_norm_outlier_tmp";
+    std::filesystem::remove_all(outlier_dir, ec);
+    std::filesystem::create_directories(outlier_dir, ec);
+    std::vector<float> normal_stereo(480 * 2, 0.0f);
+    std::vector<float> outlier_stereo(480 * 2, 0.0f);
+    for (size_t i = 0; i < 480; ++i) {
+        const float sn = 0.40f * std::sin(static_cast<float>(i) * 0.25f);
+        const float so = 1.00f * std::sin(static_cast<float>(i) * 0.25f);
+        normal_stereo[i * 2] = sn;
+        normal_stereo[i * 2 + 1] = sn;
+        outlier_stereo[i * 2] = so;
+        outlier_stereo[i * 2 + 1] = so;
+    }
+    REQUIRE(typewriter::write_wav_file(outlier_dir / "normal.wav", normal_stereo.data(), 480, 48000.0));
+    REQUIRE(typewriter::write_wav_file(outlier_dir / "loud_up.wav", outlier_stereo.data(), 480, 48000.0));
+    {
+        std::ofstream manifest(outlier_dir / "pack.json", std::ios::trunc);
+        manifest << R"({"name":"outlier_test","normal":["normal.wav"],"key_up":["loud_up.wav"]})";
+    }
+    auto outlier_bank = typewriter::load_sound_pack(outlier_dir, 48000.0, nullptr, err, true);
+    REQUIRE(outlier_bank != nullptr);
+    const auto* norm_buf =
+        outlier_bank->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0);
+    REQUIRE(norm_buf != nullptr);
+    float norm_pk = 0.0f;
+    for (float v : norm_buf->samples) {
+        norm_pk = std::max(norm_pk, std::abs(v));
+    }
+    REQUIRE(norm_pk > 0.70f);
+    std::filesystem::remove_all(outlier_dir, ec);
+
     std::filesystem::remove_all(dir, ec);
 }
 

@@ -97,6 +97,7 @@ struct AudioDeviceInfo {
     uint32_t buffer_frames = 0;
     bool active = false;
     bool is_builtin_speaker = false;
+    bool hogged = false;
 };
 
 struct DaemonStats {

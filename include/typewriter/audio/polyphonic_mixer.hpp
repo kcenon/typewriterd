@@ -42,6 +42,12 @@ public:
     void set_low_cut_enabled(bool enabled) noexcept;
     [[nodiscard]] bool low_cut_enabled() const noexcept;
 
+    void set_media_boost_gain(float gain_mult) noexcept;
+    [[nodiscard]] float media_boost_gain() const noexcept;
+
+    void set_presence_boost(float amount) noexcept;
+    [[nodiscard]] float presence_boost() const noexcept;
+
     void set_output_sample_rate(double sample_rate) noexcept;
     [[nodiscard]] double output_sample_rate() const noexcept;
 
@@ -78,10 +84,13 @@ private:
     const SoundBank* last_rendered_bank_ = nullptr;
 
     std::atomic<float> target_gain_{0.80f};
+    std::atomic<float> media_boost_gain_{1.0f};
+    std::atomic<float> presence_boost_{0.0f};
     std::atomic<float> room_resonance_{0.0f};
     std::atomic<bool> low_cut_enabled_{false};
     std::atomic<double> output_sample_rate_{kCanonicalSampleRate};
     float current_gain_ = 0.80f;
+    float current_presence_ = 0.0f;
     float residual_l_ = 0.0f;
     float residual_r_ = 0.0f;
     float refl_lp_l_ = 0.0f;
@@ -90,6 +99,10 @@ private:
     float hpf_prev_out_l_ = 0.0f;
     float hpf_prev_in_r_ = 0.0f;
     float hpf_prev_out_r_ = 0.0f;
+    float pres_prev_in_l_ = 0.0f;
+    float pres_prev_out_l_ = 0.0f;
+    float pres_prev_in_r_ = 0.0f;
+    float pres_prev_out_r_ = 0.0f;
     size_t refl_write_ = 0;
     uint64_t next_age_ = 1;
 

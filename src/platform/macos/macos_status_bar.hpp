@@ -29,6 +29,10 @@ struct StatusBarSnapshot {
     bool toggle_hotkey_enabled = true;
     std::string toggle_hotkey = "ctrl+opt+cmd+m";
     bool low_cut_enabled = false;
+    bool media_active = false;
+    bool media_boost_enabled = true;
+    float media_boost_db = 12.0f;
+    bool audio_hogged = false;
     bool show_session_stats = true;
     SessionStatsSnapshot session_stats{};
     bool is_builtin_speaker = false;
@@ -45,6 +49,7 @@ struct StatusBarActions {
     std::function<void()> toggle_mute_on_mic;
     std::function<void()> toggle_hotkey;
     std::function<void()> toggle_low_cut;
+    std::function<void()> toggle_media_boost;
     std::function<void()> open_preferences;
     std::function<void()> reload_config;
     std::function<void()> check_updates;

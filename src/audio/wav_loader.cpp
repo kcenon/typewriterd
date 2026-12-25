@@ -407,19 +407,35 @@ std::unique_ptr<SoundBank> load_sound_pack(
     }
 
     if (normalize) {
-        float max_peak = 0.0f;
-        for (uint16_t s = 0; s < kTotalSoundSlots; ++s) {
-            if (s == kSlotMarginBell) {
-                continue;
-            }
-            for (const auto& buf : staged[s]) {
-                for (float v : buf.samples) {
-                    max_peak = std::max(max_peak, std::abs(v));
+        std::vector<float> key_peaks;
+        auto collect_peaks = [&](uint16_t slot_limit) {
+            for (uint16_t s = 0; s < slot_limit; ++s) {
+                if (s == kSlotMarginBell) {
+                    continue;
+                }
+                for (const auto& buf : staged[s]) {
+                    float pk = 0.0f;
+                    for (float v : buf.samples) {
+                        pk = std::max(pk, std::abs(v));
+                    }
+                    if (pk > 0.0f) {
+                        key_peaks.push_back(pk);
+                    }
                 }
             }
+        };
+        // Base gain on median key-down peak so isolated loud key-up transients cannot attenuate the pack.
+        collect_peaks(kKeyCategoryCount);
+        if (key_peaks.empty()) {
+            collect_peaks(static_cast<uint16_t>(kTotalSoundSlots));
         }
-        if (max_peak > 0.02f) {
-            const float gain = std::clamp(0.72f / max_peak, 0.25f, 4.0f);
+        float ref_peak = 0.0f;
+        if (!key_peaks.empty()) {
+            std::sort(key_peaks.begin(), key_peaks.end());
+            ref_peak = key_peaks[key_peaks.size() / 2];
+        }
+        if (ref_peak > 0.02f) {
+            const float gain = std::clamp(0.85f / ref_peak, 0.25f, 4.0f);
             if (std::abs(gain - 1.0f) > 1e-3f) {
                 for (uint16_t s = 0; s < kTotalSoundSlots; ++s) {
                     if (s == kSlotMarginBell) {
@@ -427,7 +443,7 @@ std::unique_ptr<SoundBank> load_sound_pack(
                     }
                     for (auto& buf : staged[s]) {
                         for (float& v : buf.samples) {
-                            v = std::clamp(v * gain, -1.0f, 1.0f);
+                            v = std::clamp(v * gain, -0.98f, 0.98f);
                         }
                     }
                 }
