@@ -1,0 +1,158 @@
+#include "typewriter/core/config.hpp"
+
+#include "typewriter/core/json.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+namespace typewriter {
+namespace {
+
+std::filesystem::path home_dir() {
+    if (const char* home = std::getenv("HOME"); home && *home) {
+        return std::filesystem::path(home);
+    }
+    return std::filesystem::temp_directory_path();
+}
+
+}  // namespace
+
+void clamp_config(Config& cfg) noexcept {
+    cfg.volume = std::clamp(cfg.volume, 0.0f, 1.0f);
+    cfg.key_up_gain = std::clamp(cfg.key_up_gain, 0.0f, 1.5f);
+    cfg.auto_repeat_gain = std::clamp(cfg.auto_repeat_gain, 0.0f, 1.5f);
+    cfg.max_repeat_hz = std::clamp(cfg.max_repeat_hz, 1.0f, 100.0f);
+    cfg.stereo_pan_strength = std::clamp(cfg.stereo_pan_strength, 0.0f, 1.0f);
+    cfg.margin_bell_column = std::clamp(cfg.margin_bell_column, 1u, 240u);
+    cfg.idle_timeout_ms = std::clamp(cfg.idle_timeout_ms, 0u, 300000u);
+    cfg.preferred_buffer_frames = std::clamp(cfg.preferred_buffer_frames, 32u, 2048u);
+    if (cfg.pack_name.empty()) {
+        cfg.pack_name = "builtin";
+    }
+    if (cfg.packs_dir.empty()) {
+        cfg.packs_dir = default_packs_dir().string();
+    }
+}
+
+std::filesystem::path default_config_path() {
+    return home_dir() / ".config" / "typewriterd" / "config.json";
+}
+
+std::filesystem::path default_packs_dir() {
+    return home_dir() / ".config" / "typewriterd" / "packs";
+}
+
+bool load_config_file(const std::filesystem::path& path,
+                      Config& out,
+                      std::string& err) {
+    out = Config{};
+    out.packs_dir = default_packs_dir().string();
+
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        err = "cannot open config file: " + path.string();
+        return false;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+
+    JsonValue root;
+    if (!JsonValue::parse(ss.str(), root, err)) {
+        return false;
+    }
+    if (!root.is_object()) {
+        err = "config root must be a JSON object";
+        return false;
+    }
+
+    auto read_num = [&](std::string_view key, auto& target) {
+        if (const auto* v = root.find(key); v && v->as_number()) {
+            using TargetT = std::decay_t<decltype(target)>;
+            target = static_cast<TargetT>(*v->as_number());
+        }
+    };
+    auto read_bool = [&](std::string_view key, bool& target) {
+        if (const auto* v = root.find(key); v && v->as_bool()) {
+            target = *v->as_bool();
+        }
+    };
+    auto read_str = [&](std::string_view key, std::string& target) {
+        if (const auto* v = root.find(key); v && v->as_string()) {
+            target = *v->as_string();
+        }
+    };
+
+    read_num("volume", out.volume);
+    read_str("pack_name", out.pack_name);
+    read_str("packs_dir", out.packs_dir);
+    read_bool("enabled", out.enabled);
+    read_bool("key_up_enabled", out.key_up_enabled);
+    read_num("key_up_gain", out.key_up_gain);
+    read_bool("auto_repeat_enabled", out.auto_repeat_enabled);
+    read_num("auto_repeat_gain", out.auto_repeat_gain);
+    read_num("max_repeat_hz", out.max_repeat_hz);
+    read_num("stereo_pan_strength", out.stereo_pan_strength);
+    read_num("margin_bell_column", out.margin_bell_column);
+    read_num("idle_timeout_ms", out.idle_timeout_ms);
+    read_num("preferred_buffer_frames", out.preferred_buffer_frames);
+
+    if (const auto* v = root.find("margin_bell_mode"); v && v->as_string()) {
+        MarginBellMode mode = out.margin_bell_mode;
+        if (!parse_margin_bell_mode(*v->as_string(), mode)) {
+            err = "invalid margin_bell_mode: " + *v->as_string();
+            return false;
+        }
+        out.margin_bell_mode = mode;
+    }
+
+    clamp_config(out);
+    return true;
+}
+
+bool save_config_file(const std::filesystem::path& path,
+                      const Config& cfg,
+                      std::string& err) {
+    Config normalized = cfg;
+    clamp_config(normalized);
+
+    std::error_code ec;
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) {
+            err = "failed to create config directory: " + ec.message();
+            return false;
+        }
+    }
+
+    JsonValue::Object obj;
+    obj.emplace("volume", static_cast<double>(normalized.volume));
+    obj.emplace("pack_name", normalized.pack_name);
+    obj.emplace("packs_dir", normalized.packs_dir);
+    obj.emplace("enabled", normalized.enabled);
+    obj.emplace("key_up_enabled", normalized.key_up_enabled);
+    obj.emplace("key_up_gain", static_cast<double>(normalized.key_up_gain));
+    obj.emplace("auto_repeat_enabled", normalized.auto_repeat_enabled);
+    obj.emplace("auto_repeat_gain", static_cast<double>(normalized.auto_repeat_gain));
+    obj.emplace("max_repeat_hz", static_cast<double>(normalized.max_repeat_hz));
+    obj.emplace("stereo_pan_strength", static_cast<double>(normalized.stereo_pan_strength));
+    obj.emplace("margin_bell_mode", std::string(to_string(normalized.margin_bell_mode)));
+    obj.emplace("margin_bell_column", normalized.margin_bell_column);
+    obj.emplace("idle_timeout_ms", normalized.idle_timeout_ms);
+    obj.emplace("preferred_buffer_frames", normalized.preferred_buffer_frames);
+
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) {
+        err = "cannot write config file: " + path.string();
+        return false;
+    }
+    out << JsonValue(std::move(obj)).dump(true) << '\n';
+    if (!out.good()) {
+        err = "failed writing config file: " + path.string();
+        return false;
+    }
+    return true;
+}
+
+}  // namespace typewriter

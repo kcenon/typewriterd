@@ -29,6 +29,24 @@ if(TYPEWRITERD_ENABLE_SANITIZERS)
     )
 endif()
 
+add_library(typewriter_core STATIC
+    src/core/json.cpp
+    src/core/config.cpp
+    src/core/key_router.cpp
+    src/audio/sound_bank.cpp
+    src/audio/typewriter_synth.cpp
+    src/audio/wav_loader.cpp
+    src/audio/polyphonic_mixer.cpp
+)
+
+target_include_directories(typewriter_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(typewriter_core PUBLIC
+    typewriter_build_options
+)
+
 add_executable(typewriterd
     src/daemon/main.mm
 )
@@ -69,7 +87,7 @@ add_custom_command(TARGET typewriterd POST_BUILD
 )
 
 target_link_libraries(typewriterd PRIVATE
-    typewriter_build_options
+    typewriter_core
     "-framework CoreGraphics"
     "-framework IOKit"
     "-framework Carbon"
@@ -85,7 +103,26 @@ target_compile_definitions(typewriterctl PRIVATE
 )
 
 target_link_libraries(typewriterctl PRIVATE
-    typewriter_build_options
+    typewriter_core
 )
 
 enable_testing()
+
+add_executable(typewriter_tests
+    tests/test_main.cpp
+    tests/test_spsc_ring_buffer.cpp
+    tests/test_key_router.cpp
+    tests/test_polyphonic_mixer.cpp
+    tests/test_synth_and_wav.cpp
+    tests/test_config.cpp
+)
+
+target_compile_definitions(typewriter_tests PRIVATE
+    TYPEWRITERD_TEST_BUILD_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+)
+
+target_link_libraries(typewriter_tests PRIVATE
+    typewriter_core
+)
+
+add_test(NAME typewriter_core_tests COMMAND typewriter_tests)
