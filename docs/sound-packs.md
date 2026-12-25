@@ -41,9 +41,9 @@ Install or update the Model M pack manually using:
 ./scripts/install-buckling-pack.sh ~/.config/typewriterd/packs/buckling
 ```
 
-## 2. Importing Community Packs (`typewriterctl import-pack`)
+## 2. Importing Community Packs (`typewriterctl import-pack` & Preferences UI)
 
-`typewriterctl import-pack` converts both **Mechvibes** packs (`config.json` with single-sprite `[offset_ms, duration_ms]` slicing or multi-file key maps) and **Bucklespring-style** WAV folders (`XX-1.wav` / `XX-0.wav`) into `~/.config/typewriterd/packs/<name>/` with a ready-to-use `pack.json`:
+`typewriterctl import-pack` (or the **Import Pack...** button in the Preferences window) converts **Mechvibes v1** (`config.json` single-sprite `defines` or multi-file key maps), **Mechvibes v2** (`config_version: "2"`, `audio_file` + `definitions[].timing` down/up slices), and **Bucklespring-style** WAV folders (`XX-1.wav` / `XX-0.wav`) into `~/.config/typewriterd/packs/<name>/` with a ready-to-use `pack.json`. Standard macOS `ExtAudioFile` formats (`.caf`, `.aiff`, `.m4a`) decode natively; `.ogg` sprites automatically use `ffmpeg` if installed on `PATH` (or `/opt/homebrew/bin/ffmpeg`).
 
 ```bash
 typewriterctl import-pack ~/Downloads/nk-cream-mechvibes --name nk-cream
@@ -119,12 +119,15 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
   "stereo_pan_strength": 0.5,
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
+  "pitch_semitones": 0.0,
+  "tone_tilt": 0.0,
   "low_cut_enabled": false,
   "media_boost_enabled": true,
   "media_boost_db": 12,
   "normalize_packs": true,
   "remember_device_profiles": true,
   "device_profiles": {},
+  "favorite_packs": [],
   "mute_on_builtin_speaker": false,
   "mute_on_mic_active": false,
   "toggle_hotkey_enabled": true,
@@ -156,12 +159,15 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
 | `stereo_pan_strength` | `0.5` | `0.0 .. 1.0` | Stereo field width (`0.0` = centered mono, `1.0` = wide left-right physical layout) |
 | `velocity_dynamics` | `0.25` | `0.0 .. 1.0` | Keystroke cadence velocity/brightness scaling (`0.0` disables cadence dynamics) |
 | `room_resonance` | `0.15` | `0.0 .. 1.0` | RT-safe stereo desk early reflection amount (`0.0` disables dry-only bypass) |
+| `pitch_semitones` | `0.0` | `-6.0 .. +6.0` | Global pitch shift in semitones applied to keystrokes (`0.5` st steps in UI) |
+| `tone_tilt` | `0.0` | `-1.0 .. +1.0` | Spectral warmth/brightness tilt around 1.4 kHz (`-1.0` warm thock, `+1.0` crisp snap) |
 | `low_cut_enabled` | `false` | `true` / `false` | Enables ~140 Hz 1-pole high-pass filter to reduce low-end desk boom |
 | `media_boost_enabled` | `true` | `true` / `false` | Automatically boosts gain and click presence (~2.8 kHz) while external media/music apps play |
 | `media_boost_db` | `12.0` | `0.0 .. 24.0` | Boost amount in dB applied when external media playback is detected (respects `0%` mute) |
 | `normalize_packs` | `true` | `true` / `false` | Median-peak normalizes external WAV/audio packs toward uniform key-down loudness |
-| `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores volume, low-cut, and pack per HAL output device UID |
-| `device_profiles` | `{}` | Map `device_uid` -> profile object | Stored per-device `volume`, `low_cut_enabled`, and `pack_name` presets |
+| `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores `pack_name`, `pitch_semitones`, `tone_tilt`, `volume`, `room_resonance`, and `low_cut_enabled` per HAL output device UID |
+| `device_profiles` | `{}` | Map `device_uid` -> profile object | Stored per-device audio profile (`volume`, `room_resonance`, `low_cut_enabled`, `pack_name`, `pitch_semitones`, `tone_tilt`) |
+| `favorite_packs` | `[]` | Array of pack names | Ordered list pinned to top of Sound Pack menu and prioritized by `next_pack_hotkey` when `>= 2` entries exist |
 | `mute_on_builtin_speaker` | `false` | `true` / `false` | Automatically mutes when default output uses Mac internal speakers |
 | `mute_on_mic_active` | `false` | `true` / `false` | Automatically mutes when any CoreAudio microphone input stream is running |
 | `toggle_hotkey_enabled` | `true` | `true` / `false` | Enables global manual pause/resume shortcut |
