@@ -1,6 +1,10 @@
+![typewriterd banner](docs/images/banner.png)
+
 # typewriterd
 
 Low-latency, privacy-preserving macOS background typewriter sound daemon written in C++20 and Objective-C++ with CMake.
+
+[Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md)
 
 ## Features
 
@@ -14,6 +18,26 @@ Low-latency, privacy-preserving macOS background typewriter sound daemon written
 - **Native macOS bundle & menu bar icon**: Includes `AppIcon.icns` (regenerated via `./scripts/build-icns.sh`) and a template `NSStatusItem` menu bar icon for quick mute/pause, pack switching, volume adjustment, and Input Monitoring access (pass `--no-menubar` to hide).
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes and action types (`down`/`up`/`repeat`). Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
+
+## Quick Setup & Menu Bar Guide
+
+![Quick Setup Flow](docs/images/setup-flow.png)
+
+![macOS Menu Bar and CLI Control Guide](docs/images/menubar-guide.png)
+
+See [docs/installation.md](docs/installation.md) for prebuilt `.dmg`/`.pkg` downloads, unsigned Gatekeeper quarantine clearance (`xattr -dr com.apple.quarantine`), Input Monitoring TCC setup, `SMAppService` Launch at Login, and complete CLI reference.
+
+## Real-Time Architecture
+
+![Real-Time Audio Pipeline and Threading Architecture](docs/images/architecture.png)
+
+Keystrokes are captured passively on a single `QOS_CLASS_USER_INTERACTIVE` runloop (`CGEventTap` + `IOHIDManager`), deduplicated across a 15 ms window in `KeyRouter`, passed across a wait-free 512-entry `SpscRingBuffer`, and mixed across 64 voices with soft limiting inside `PolyphonicMixer` directly in the CoreAudio render callback. See [docs/architecture.md](docs/architecture.md) for thread-by-thread details.
+
+## Sound Packs & Measured Acoustics
+
+![Measured Acoustic Waveforms](docs/images/waveforms.png)
+
+`typewriterd` ships with authentic IBM Model M buckling-spring samples (`buckling`) plus zero-dependency physical synthesizers (`buckling-dsp`, `typewriter`) and custom `pack.json` packs. See [docs/sound-packs.md](docs/sound-packs.md) for the full 23-slot schema and `config.json` reference.
 
 ## Build & Test
 
