@@ -133,3 +133,49 @@ TEST_CASE("PolyphonicMixer low-cut HPF remains bounded and decays to silent fram
     REQUIRE(energy > 0.05);
     REQUIRE(mixer.silent_frames() > 1000);
 }
+
+TEST_CASE("PolyphonicMixer media boost and presence shelf amplify cleanly and respect zero volume") {
+    auto bank_a = typewriter::synthesize_builtin_buckling_bank();
+    auto bank_b = typewriter::synthesize_builtin_buckling_bank();
+    typewriter::PolyphonicMixer unboosted(std::move(bank_a), 0.10f);
+    typewriter::PolyphonicMixer boosted(std::move(bank_b), 0.10f);
+    boosted.set_media_boost_gain(4.0f);  // ~+12 dB
+    boosted.set_presence_boost(0.55f);
+    REQUIRE(std::abs(boosted.media_boost_gain() - 4.0f) < 1e-6f);
+    REQUIRE(std::abs(boosted.presence_boost() - 0.55f) < 1e-6f);
+
+    const typewriter::SoundTrigger trig{
+        static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0, 1.0f, 1.0f, 0.0f};
+    REQUIRE(unboosted.enqueue(trig));
+    REQUIRE(boosted.enqueue(trig));
+
+    std::vector<float> ul(256, 0.0f), ur(256, 0.0f);
+    std::vector<float> bl(256, 0.0f), br(256, 0.0f);
+    double e_unboosted = 0.0;
+    double e_boosted = 0.0;
+    for (int b = 0; b < 45; ++b) {
+        unboosted.render(ul.data(), ur.data(), 256);
+        boosted.render(bl.data(), br.data(), 256);
+        for (size_t i = 0; i < 256; ++i) {
+            REQUIRE(std::isfinite(bl[i]));
+            REQUIRE(std::isfinite(br[i]));
+            REQUIRE(std::abs(bl[i]) <= 1.0f);
+            REQUIRE(std::abs(br[i]) <= 1.0f);
+            e_unboosted += static_cast<double>(ul[i]) * ul[i] + static_cast<double>(ur[i]) * ur[i];
+            e_boosted += static_cast<double>(bl[i]) * bl[i] + static_cast<double>(br[i]) * br[i];
+        }
+    }
+    REQUIRE(e_boosted > e_unboosted * 4.0);
+    REQUIRE(boosted.silent_frames() > 500);
+
+    // Master volume at 0% must remain strictly silent even when boost is armed.
+    typewriter::PolyphonicMixer zero_vol(typewriter::synthesize_builtin_buckling_bank(), 0.0f);
+    zero_vol.set_media_boost_gain(8.0f);
+    zero_vol.set_presence_boost(0.7f);
+    REQUIRE(zero_vol.enqueue(trig));
+    zero_vol.render(bl.data(), br.data(), 256);
+    for (size_t i = 0; i < 256; ++i) {
+        REQUIRE(bl[i] == 0.0f);
+        REQUIRE(br[i] == 0.0f);
+    }
+}

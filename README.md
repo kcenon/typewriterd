@@ -15,7 +15,8 @@ Low-latency, privacy-preserving macOS background typewriter sound daemon written
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
   - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, RT-safe stereo `room_resonance`, and toggleable ~140 Hz `low_cut_enabled` desk-rumble HPF).
-- **Per-device audio profiles & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside built-in `"typewriter"`, `"topre"`, `"linear"`, and `"mx-blue"` presets, automatic loudness normalization (`normalize_packs`), Mechvibes/Bucklespring `typewriterctl import-pack`, and optional `remember_device_profiles` keyed by CoreAudio HAL device UID.
+- **Per-device audio profiles & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside built-in `"typewriter"`, `"topre"`, `"linear"`, and `"mx-blue"` presets, outlier-resilient loudness normalization (`normalize_packs`), Mechvibes/Bucklespring `typewriterctl import-pack`, and optional `remember_device_profiles` keyed by CoreAudio HAL device UID.
+- **Media-aware auto-boost & CoreAudio coexistence**: Detects active third-party media playback (Apple Music, Spotify, browsers, etc.) via CoreAudio Process Object listeners without extra permissions, automatically applying `media_boost_enabled` (`+12 dB` default via `media_boost_db`) and a ~2.8 kHz click presence boost while music plays and smoothing back down when idle. Never clobbers active audio device buffer sizes, handles HAL stream/buffer/service-restart/hog-mode events, and retries `DefaultOutput` initialization automatically.
 - **3-tab Native Preferences UI, EN/KO Menu Bar & Session Stats**: Includes `AppIcon.icns`, continuous inline volume slider and optional 1-line Session Stats row in `NSMenu`, 3-tab AppKit Preferences window (`Cmd+,`) with a GUI App Rules editor, interactive Hotkey Recorder, `SMAppService` Launch at Login, automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes, action types (`down`/`up`/`repeat`), and frontmost application bundle identifiers. Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
@@ -115,6 +116,8 @@ typewriterctl packs
 typewriterctl pack buckling
 typewriterctl pack topre
 typewriterctl set low_cut_enabled on
+typewriterctl set media_boost_enabled on
+typewriterctl set media_boost_db 12
 typewriterctl set remember_device_profiles on
 typewriterctl set toggle_hotkey ctrl+opt+cmd+k
 typewriterctl set next_pack_hotkey ctrl+opt+cmd+p
@@ -157,6 +160,8 @@ This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklesp
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
   "low_cut_enabled": false,
+  "media_boost_enabled": true,
+  "media_boost_db": 12,
   "normalize_packs": true,
   "remember_device_profiles": true,
   "device_profiles": {},

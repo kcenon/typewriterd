@@ -35,6 +35,8 @@ TEST_CASE("Config save load and clamping") {
     typewriter::Config defaults;
     REQUIRE(defaults.pack_name == "buckling");
     REQUIRE(std::abs(defaults.key_up_gain - 0.80f) < 1e-6f);
+    REQUIRE(defaults.media_boost_enabled == true);
+    REQUIRE(std::abs(defaults.media_boost_db - 12.0f) < 1e-6f);
     REQUIRE(defaults.margin_bell_mode == typewriter::MarginBellMode::Off);
 
     typewriter::Config cfg;
@@ -43,6 +45,8 @@ TEST_CASE("Config save load and clamping") {
     cfg.velocity_dynamics = 2.0f;  // clamps to 1.0
     cfg.room_resonance = -0.5f;    // clamps to 0.0
     cfg.normalize_packs = false;
+    cfg.media_boost_enabled = false;
+    cfg.media_boost_db = 40.0f;    // clamps to 24.0
     cfg.mute_on_builtin_speaker = true;
     cfg.mute_on_mic_active = true;
     cfg.toggle_hotkey_enabled = false;
@@ -69,6 +73,11 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(std::abs(loaded.velocity_dynamics - 1.0f) < 1e-6f);
     REQUIRE(std::abs(loaded.room_resonance - 0.0f) < 1e-6f);
     REQUIRE(loaded.normalize_packs == false);
+    REQUIRE(loaded.media_boost_enabled == false);
+    REQUIRE(std::abs(loaded.media_boost_db - 24.0f) < 1e-6f);
+    loaded.media_boost_db = -5.0f;
+    typewriter::clamp_config(loaded);
+    REQUIRE(std::abs(loaded.media_boost_db - 0.0f) < 1e-6f);
     REQUIRE(loaded.mute_on_builtin_speaker == true);
     REQUIRE(loaded.mute_on_mic_active == true);
     REQUIRE(loaded.toggle_hotkey_enabled == false);
