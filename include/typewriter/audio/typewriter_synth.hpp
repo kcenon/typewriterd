@@ -11,6 +11,7 @@ namespace typewriter {
 struct BuiltinPackDescriptor {
     std::string_view id;
     std::string_view display_name;
+    std::string_view category;
 };
 
 [[nodiscard]] const std::vector<BuiltinPackDescriptor>& builtin_dsp_packs();

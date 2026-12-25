@@ -25,11 +25,11 @@ void print_help() {
               << "  pack <name>          Switch pack (use 'packs' to list all built-in and custom packs)\n"
               << "  packs                List available built-in and custom packs\n"
               << "  stats [--reset]      Show or reset in-memory session typing stats\n"
-              << "  set <key> <value>    Update config field live and save to config.json\n"
+              << "  set <key> <value>    Update config field live (pitch_semitones, tone_tilt, favorite_packs, ...)\n"
               << "  import-pack <dir> [--name <pack>] [--packs-dir <dir>]\n"
-              << "                       Import a Mechvibes or Bucklespring directory into sound packs\n"
+              << "                       Import a Mechvibes v1/v2 or Bucklespring directory into sound packs\n"
               << "  reload               Reload config.json and active sound pack\n"
-              << "  test [category]      Trigger synthetic sound (normal, space, return, bell, ...)\n"
+              << "  test [category]      Trigger synthetic sound (preview, normal, space, return, bell, ...)\n"
               << "  shutdown             Stop the running daemon cleanly\n";
 }
 
@@ -97,14 +97,26 @@ void print_human_status(const typewriter::JsonValue& resp) {
               << ",mic=" << (bool_field(&resp, "mute_on_mic_active") ? "on" : "off") << ")\n"
               << "  realism:      velocity=" << num_field(&resp, "velocity_dynamics")
               << " room_resonance=" << num_field(&resp, "room_resonance")
+              << " pitch=" << num_field(&resp, "pitch_semitones") << "st"
+              << " tone=" << num_field(&resp, "tone_tilt")
               << " low_cut=" << (bool_field(&resp, "low_cut_enabled") ? "on" : "off")
               << " media_boost=" << (boost_en
                                          ? ("on(+" + std::to_string(boost_db) + "dB" +
                                             (boost_active ? ",ACTIVE" : "") + ")")
                                          : "off")
               << " profiles=" << (bool_field(&resp, "remember_device_profiles") ? "on" : "off")
-              << " normalize=" << (bool_field(&resp, "normalize_packs") ? "on" : "off") << "\n"
-              << "  hotkeys:      toggle=" << str_field("toggle_hotkey")
+              << " normalize=" << (bool_field(&resp, "normalize_packs") ? "on" : "off") << "\n";
+    if (const auto* favs = resp.find("favorite_packs");
+        favs && favs->as_array() && !favs->as_array()->empty()) {
+        std::cout << "  favorites:   ";
+        for (size_t i = 0; i < favs->as_array()->size(); ++i) {
+            if (const auto* s = (*favs->as_array())[i].as_string()) {
+                std::cout << (i == 0 ? " " : ", ") << *s;
+            }
+        }
+        std::cout << '\n';
+    }
+    std::cout << "  hotkeys:      toggle=" << str_field("toggle_hotkey")
               << " next_pack=" << str_field("next_pack_hotkey") << "\n"
               << "  permissions:  CG=" << (bool_field(perms, "cg_listen_access") ? "granted" : "missing")
               << " HID=" << (bool_field(perms, "hid_listen_access") ? "granted" : "missing")

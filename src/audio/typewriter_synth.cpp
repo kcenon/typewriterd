@@ -1440,21 +1440,21 @@ void populate_common_slots(
 
 const std::vector<BuiltinPackDescriptor>& builtin_dsp_packs() {
     static const std::vector<BuiltinPackDescriptor> kPacks = {
-        {"buckling-dsp", "Buckling Spring (Built-in DSP)"},
-        {"typewriter", "Typewriter (Built-in DSP)"},
-        {"selectric", "IBM Selectric Electric (DSP)"},
-        {"topre", "Topre Electro-Capacitive (DSP)"},
-        {"topre-pbt", "Topre Hybrid PBT (DSP)"},
-        {"holy-panda", "Holy Panda Tactile (DSP)"},
-        {"eg-oreo", "EG Oreo Tactile (DSP)"},
-        {"eg-crystal-purple", "EG Crystal Purple Tactile (DSP)"},
-        {"cherry-brown", "Cherry MX Brown Tactile (DSP)"},
-        {"linear", "Creamy Linear (DSP)"},
-        {"mx-red", "Cherry MX Red ABS (DSP)"},
-        {"mx-black-pbt", "Cherry MX Black PBT (DSP)"},
-        {"mx-blue", "MX Blue Clicky (DSP)"},
-        {"alps-white", "Alps SKCM White Clicky (DSP)"},
-        {"silent-tactile", "Silent Tactile Office (DSP)"},
+        {"buckling-dsp", "Buckling Spring (Built-in DSP)", "Buckling & Clicky"},
+        {"typewriter", "Typewriter (Built-in DSP)", "Typewriter"},
+        {"selectric", "IBM Selectric Electric (DSP)", "Typewriter"},
+        {"topre", "Topre Electro-Capacitive (DSP)", "Topre"},
+        {"topre-pbt", "Topre Hybrid PBT (DSP)", "Topre"},
+        {"holy-panda", "Holy Panda Tactile (DSP)", "Tactile"},
+        {"eg-oreo", "EG Oreo Tactile (DSP)", "Tactile"},
+        {"eg-crystal-purple", "EG Crystal Purple Tactile (DSP)", "Tactile"},
+        {"cherry-brown", "Cherry MX Brown Tactile (DSP)", "Tactile"},
+        {"linear", "Creamy Linear (DSP)", "Linear"},
+        {"mx-red", "Cherry MX Red ABS (DSP)", "Linear"},
+        {"mx-black-pbt", "Cherry MX Black PBT (DSP)", "Linear"},
+        {"mx-blue", "MX Blue Clicky (DSP)", "Buckling & Clicky"},
+        {"alps-white", "Alps SKCM White Clicky (DSP)", "Buckling & Clicky"},
+        {"silent-tactile", "Silent Tactile Office (DSP)", "Tactile"},
     };
     return kPacks;
 }

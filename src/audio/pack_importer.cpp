@@ -110,6 +110,35 @@ std::string mechvibes_key_slot(const std::string& key_id) {
     return "normal";
 }
 
+std::string mechvibes_v2_key_slot(const std::string& code) {
+    if (code == "Space") return "space";
+    if (code == "Enter" || code == "NumpadEnter") return "return";
+    if (code == "Backspace") return "backspace";
+    if (code == "Delete") return "forward_delete";
+    if (code == "Tab") return "tab";
+    if (code == "Escape") return "escape";
+    if (code == "ShiftLeft" || code == "ShiftRight") return "modifier_shift";
+    if (code == "ControlLeft" || code == "ControlRight") return "modifier_control";
+    if (code == "AltLeft" || code == "AltRight") return "modifier_option";
+    if (code == "MetaLeft" || code == "MetaRight") return "modifier_command";
+    if (code == "CapsLock") return "caps_lock";
+    if (code.rfind("Arrow", 0) == 0) return "arrow";
+    if (code == "Home" || code == "End" || code == "PageUp" || code == "PageDown") {
+        return "navigation";
+    }
+    if (code.size() >= 2 && code[0] == 'F' &&
+        std::isdigit(static_cast<unsigned char>(code[1]))) {
+        return "function_key";
+    }
+    return "normal";
+}
+
+bool is_modifier_slot(const std::string& slot) {
+    return slot == "modifier_shift" || slot == "modifier_control" ||
+           slot == "modifier_option" || slot == "modifier_command" ||
+           slot == "caps_lock";
+}
+
 bool write_pack_manifest(const std::filesystem::path& pack_dir,
                          const std::string& pack_name,
                          const std::map<std::string, std::vector<std::string>>& slot_files,
@@ -159,6 +188,111 @@ bool import_mechvibes_pack(const std::filesystem::path& source_dir,
     if (!root.is_object()) {
         err = "Mechvibes config.json must be an object";
         return false;
+    }
+
+    if (const auto* defs_v2 = root.find("definitions"); defs_v2 && defs_v2->as_object()) {
+        const auto* audio_val = root.find("audio_file");
+        if (!audio_val || !audio_val->as_string() || audio_val->as_string()->empty()) {
+            audio_val = root.find("sound");
+        }
+        if (!audio_val || !audio_val->as_string() || audio_val->as_string()->empty()) {
+            err = "Mechvibes v2 config.json missing 'audio_file'";
+            return false;
+        }
+        const std::filesystem::path rel_sound(*audio_val->as_string());
+        if (!is_safe_rel_path(source_dir, rel_sound)) {
+            err = "unsafe audio_file path in Mechvibes v2 config.json";
+            return false;
+        }
+        SampleBuffer sprite;
+        if (!decode_mono_audio(source_dir / rel_sound, kCanonicalSampleRate,
+                               fallback_decoder, sprite, err)) {
+            return false;
+        }
+        if (sprite.samples.empty()) {
+            err = "decoded v2 sprite audio is empty";
+            return false;
+        }
+
+        summary.format = "mechvibes-v2";
+        std::map<std::string, std::vector<std::string>> slot_files;
+        size_t written = 0;
+
+        auto slice_v2 = [&](const JsonValue::Array& span,
+                            const std::string& slot,
+                            const std::string& code,
+                            const std::string& phase,
+                            size_t cap) -> bool {
+            if (span.size() < 2 || !span[0].as_number() || !span[1].as_number()) {
+                return true;
+            }
+            if (slot_files[slot].size() >= cap) {
+                return true;
+            }
+            const double start_ms = std::max(0.0, *span[0].as_number());
+            const double end_ms = *span[1].as_number();
+            if (end_ms <= start_ms + 5.0) {
+                return true;
+            }
+            const double dur_ms = std::min(1500.0, end_ms - start_ms);
+            const size_t start = static_cast<size_t>(start_ms * 0.001 * kCanonicalSampleRate);
+            const size_t len = static_cast<size_t>(dur_ms * 0.001 * kCanonicalSampleRate);
+            if (start >= sprite.samples.size()) {
+                return true;
+            }
+            const size_t end = std::min(sprite.samples.size(), start + len);
+            if (end <= start + 8) {
+                return true;
+            }
+            const std::string out_rel =
+                "mv2_" + phase + "_" + sanitize_pack_name(code) + ".wav";
+            if (!write_mono_as_stereo_wav(dest_dir / out_rel,
+                                          sprite.samples.data() + start,
+                                          end - start,
+                                          kCanonicalSampleRate)) {
+                err = "failed writing WAV slice: " + out_rel;
+                return false;
+            }
+            slot_files[slot].push_back(out_rel);
+            ++written;
+            return true;
+        };
+
+        for (const auto& [code, def_val] : *defs_v2->as_object()) {
+            const auto* t_val = def_val.find("timing");
+            if (!t_val || !t_val->as_array() || t_val->as_array()->empty()) {
+                continue;
+            }
+            const auto& timing = *t_val->as_array();
+            const std::string slot = mechvibes_v2_key_slot(code);
+            if (const auto* down_arr = timing[0].as_array()) {
+                const size_t down_cap = (slot == "normal") ? 8u : 12u;
+                if (!slice_v2(*down_arr, slot, code, "down", down_cap)) {
+                    return false;
+                }
+            }
+            if (timing.size() >= 2) {
+                if (const auto* up_arr = timing[1].as_array()) {
+                    const std::string up_slot =
+                        is_modifier_slot(slot) ? "modifier_up" : "key_up";
+                    const size_t up_cap = is_modifier_slot(slot) ? 4u : 6u;
+                    if (!slice_v2(*up_arr, up_slot, code, "up", up_cap)) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        if (written == 0) {
+            err = "no valid timing slices found in Mechvibes v2 config.json";
+            return false;
+        }
+        if (!write_pack_manifest(dest_dir, final_name, slot_files, err)) {
+            return false;
+        }
+        summary.pack_name = final_name;
+        summary.samples_written = written;
+        return true;
     }
 
     const auto* defines_val = root.find("defines");

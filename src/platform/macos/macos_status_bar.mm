@@ -81,6 +81,9 @@ struct MacOSStatusBar::Impl {
 @property(nonatomic, assign) void* implPtr;
 - (void)handleTogglePause:(id)sender;
 - (void)handleSelectPack:(NSMenuItem*)sender;
+- (void)handleToggleFavoritePack:(id)sender;
+- (void)handleToggleMuteActiveApp:(id)sender;
+- (void)handleBindPackActiveApp:(id)sender;
 - (void)handleTestKey:(NSMenuItem*)sender;
 - (void)handleToggleSpeakerMute:(id)sender;
 - (void)handleToggleMicMute:(id)sender;
@@ -222,6 +225,30 @@ NSString* state_label_for_snapshot(const typewriter::macos::StatusBarSnapshot& s
     NSString* pack = sender.representedObject;
     if ([pack isKindOfClass:[NSString class]]) {
         impl->actions.select_pack(std::string(pack.UTF8String));
+    }
+}
+
+- (void)handleToggleFavoritePack:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_favorite_current_pack) {
+        impl->actions.toggle_favorite_current_pack();
+    }
+}
+
+- (void)handleToggleMuteActiveApp:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.toggle_mute_active_app) {
+        impl->actions.toggle_mute_active_app();
+    }
+}
+
+- (void)handleBindPackActiveApp:(id)sender {
+    (void)sender;
+    auto* impl = [self cppImpl];
+    if (impl && impl->actions.bind_pack_active_app) {
+        impl->actions.bind_pack_active_app();
     }
 }
 
@@ -381,6 +408,14 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
     header.enabled = NO;
     [menu addItem:header];
 
+    if (!snap.cg_granted) {
+        NSMenuItem* hint = [[NSMenuItem alloc] initWithTitle:l10n("state.perm_readd_hint")
+                                                      action:nil
+                                               keyEquivalent:@""];
+        hint.enabled = NO;
+        [menu addItem:hint];
+    }
+
     if (snap.audio_hogged) {
         NSMenuItem* hog_row = [[NSMenuItem alloc] initWithTitle:l10n("menu.audio_hogged")
                                                          action:nil
@@ -453,24 +488,41 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
 
     [menu addItem:[NSMenuItem separatorItem]];
 
-    // Sound Pack submenu
+    // Sound Pack submenu (Favorites + Categorized sections + Custom)
     const std::string& shown_pack =
         snap.effective_pack.empty() ? snap.active_pack : snap.effective_pack;
     NSMenuItem* pack_root = [[NSMenuItem alloc] initWithTitle:l10n("menu.pack")
                                                        action:nil
                                                 keyEquivalent:@""];
     NSMenu* pack_menu = [[NSMenu alloc] initWithTitle:l10n("menu.pack")];
-    std::vector<std::string> packs = {"buckling"};
+
+    std::vector<std::string> all_packs = {"buckling"};
     for (const auto& desc : typewriter::builtin_dsp_packs()) {
-        packs.emplace_back(desc.id);
+        all_packs.emplace_back(desc.id);
     }
     for (const auto& p : snap.available_packs) {
-        if (std::find(packs.begin(), packs.end(), p) == packs.end()) {
-            packs.push_back(p);
+        if (std::find(all_packs.begin(), all_packs.end(), p) == all_packs.end()) {
+            all_packs.push_back(p);
         }
     }
-    for (const auto& p : packs) {
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:display_title_for_pack(p)
+
+    auto is_favorite = [&](const std::string& p) {
+        return std::find(snap.favorite_packs.begin(), snap.favorite_packs.end(), p) !=
+               snap.favorite_packs.end();
+    };
+    auto add_section_header = [&](const char* lkey) {
+        NSMenuItem* hdr = [[NSMenuItem alloc] initWithTitle:l10n(lkey)
+                                                     action:nil
+                                              keyEquivalent:@""];
+        hdr.enabled = NO;
+        [pack_menu addItem:hdr];
+    };
+    auto add_pack_item = [&](const std::string& p) {
+        NSString* title = display_title_for_pack(p);
+        if (is_favorite(p)) {
+            title = [NSString stringWithFormat:@"* %@", title];
+        }
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title
                                                       action:@selector(handleSelectPack:)
                                                keyEquivalent:@""];
         item.target = menu_delegate;
@@ -479,7 +531,92 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
             item.state = NSControlStateValueOn;
         }
         [pack_menu addItem:item];
+    };
+
+    std::vector<std::string> shown_favs;
+    for (const auto& fav : snap.favorite_packs) {
+        if (std::find(all_packs.begin(), all_packs.end(), fav) != all_packs.end()) {
+            shown_favs.push_back(fav);
+        }
     }
+    if (!shown_favs.empty()) {
+        add_section_header("menu.favorites");
+        for (const auto& fav : shown_favs) {
+            add_pack_item(fav);
+        }
+        [pack_menu addItem:[NSMenuItem separatorItem]];
+    }
+
+    struct CategorySection {
+        std::string_view cat;
+        const char* lkey;
+        bool include_buckling;
+    };
+    const CategorySection sections[] = {
+        {"Buckling & Clicky", "menu.cat_buckling_clicky", true},
+        {"Typewriter", "menu.cat_typewriter", false},
+        {"Tactile", "menu.cat_tactile", false},
+        {"Linear", "menu.cat_linear", false},
+        {"Topre", "menu.cat_topre", false},
+    };
+    bool need_sep = false;
+    for (const auto& sec : sections) {
+        std::vector<std::string> items;
+        if (sec.include_buckling) {
+            items.emplace_back("buckling");
+        }
+        for (const auto& desc : typewriter::builtin_dsp_packs()) {
+            if (desc.category == sec.cat) {
+                items.emplace_back(desc.id);
+            }
+        }
+        if (items.empty()) {
+            continue;
+        }
+        if (need_sep) {
+            [pack_menu addItem:[NSMenuItem separatorItem]];
+        }
+        add_section_header(sec.lkey);
+        for (const auto& p : items) {
+            add_pack_item(p);
+        }
+        need_sep = true;
+    }
+
+    std::vector<std::string> custom_packs;
+    for (const auto& p : all_packs) {
+        if (p == "buckling") {
+            continue;
+        }
+        bool is_builtin = false;
+        for (const auto& desc : typewriter::builtin_dsp_packs()) {
+            if (desc.id == p) {
+                is_builtin = true;
+                break;
+            }
+        }
+        if (!is_builtin) {
+            custom_packs.push_back(p);
+        }
+    }
+    if (!custom_packs.empty()) {
+        if (need_sep) {
+            [pack_menu addItem:[NSMenuItem separatorItem]];
+        }
+        add_section_header("menu.cat_custom");
+        for (const auto& p : custom_packs) {
+            add_pack_item(p);
+        }
+    }
+
+    [pack_menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem* fav_toggle = [[NSMenuItem alloc]
+        initWithTitle:(is_favorite(shown_pack) ? l10n("menu.fav_remove") : l10n("menu.fav_add"))
+               action:@selector(handleToggleFavoritePack:)
+        keyEquivalent:@""];
+    fav_toggle.target = menu_delegate;
+    [pack_menu addItem:fav_toggle];
+
     pack_root.submenu = pack_menu;
     [menu addItem:pack_root];
 
@@ -546,6 +683,23 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
             keyEquivalent:@""];
         app_info.enabled = NO;
         [smart_menu addItem:app_info];
+
+        NSMenuItem* mute_app = [[NSMenuItem alloc] initWithTitle:l10n("menu.app_mute_active")
+                                                          action:@selector(handleToggleMuteActiveApp:)
+                                                   keyEquivalent:@""];
+        mute_app.target = menu_delegate;
+        mute_app.state =
+            (snap.active_app_rule == "mute") ? NSControlStateValueOn : NSControlStateValueOff;
+        [smart_menu addItem:mute_app];
+
+        NSMenuItem* bind_app = [[NSMenuItem alloc] initWithTitle:l10n("menu.app_bind_pack")
+                                                          action:@selector(handleBindPackActiveApp:)
+                                                   keyEquivalent:@""];
+        bind_app.target = menu_delegate;
+        bind_app.state = (snap.active_app_has_exact_rule && snap.active_app_rule == shown_pack)
+                             ? NSControlStateValueOn
+                             : NSControlStateValueOff;
+        [smart_menu addItem:bind_app];
     }
     smart_root.submenu = smart_menu;
     [menu addItem:smart_root];
@@ -560,6 +714,7 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
         const char* category;
     };
     const TestChoice tests[] = {
+        {"menu.test_preview", "preview"},
         {"menu.test_normal", "normal"},
         {"menu.test_space", "space"},
         {"menu.test_return", "return"},

@@ -13,6 +13,7 @@
 #include "platform/macos/macos_power_monitor.hpp"
 #include "platform/macos/macos_preferences_window.hpp"
 #include "platform/macos/macos_status_bar.hpp"
+#include "typewriter/audio/pack_importer.hpp"
 #include "typewriter/audio/polyphonic_mixer.hpp"
 #include "typewriter/audio/typewriter_synth.hpp"
 #include "typewriter/audio/wav_loader.hpp"
@@ -38,6 +39,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <sys/file.h>
@@ -427,6 +429,7 @@ public:
         set_effective_pack_locked(cfg_.pack_name);
         mixer_.set_master_gain(cfg_.volume);
         mixer_.set_room_resonance(cfg_.room_resonance);
+        mixer_.set_tone_tilt(cfg_.tone_tilt);
         mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
         router_.update_config(cfg_);
         router_.update_slot_counts(*bank);
@@ -476,12 +479,32 @@ public:
                     cfg_.volume = it->second.volume;
                     cfg_.room_resonance = it->second.room_resonance;
                     cfg_.low_cut_enabled = it->second.low_cut_enabled;
+                    cfg_.pitch_semitones = it->second.pitch_semitones;
+                    cfg_.tone_tilt = it->second.tone_tilt;
+                    if (!it->second.pack_name.empty() &&
+                        it->second.pack_name != cfg_.pack_name) {
+                        std::string dev_pack_err;
+                        if (auto dev_bank = load_bank_for_config(
+                                cfg_, it->second.pack_name, dev_pack_err)) {
+                            cfg_.pack_name = it->second.pack_name;
+                            router_.update_slot_counts(*dev_bank);
+                            mixer_.swap_sound_bank(std::move(dev_bank), false);
+                            set_effective_pack_locked(cfg_.pack_name);
+                        }
+                    }
                     mixer_.set_master_gain(cfg_.volume);
                     mixer_.set_room_resonance(cfg_.room_resonance);
+                    mixer_.set_tone_tilt(cfg_.tone_tilt);
                     mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+                    router_.update_config(cfg_);
                 } else {
                     cfg_.device_profiles[current_device_uid_] = typewriter::DeviceAudioProfile{
-                        cfg_.volume, cfg_.room_resonance, cfg_.low_cut_enabled};
+                        cfg_.volume,
+                        cfg_.room_resonance,
+                        cfg_.low_cut_enabled,
+                        cfg_.pack_name,
+                        cfg_.pitch_semitones,
+                        cfg_.tone_tilt};
                 }
             }
         }
@@ -584,6 +607,15 @@ public:
             std::string err;
             (void)select_pack(name, err);
         };
+        actions.toggle_favorite_current_pack = [this]() {
+            toggle_favorite_current_pack();
+        };
+        actions.toggle_mute_active_app = [this]() {
+            toggle_mute_active_app();
+        };
+        actions.bind_pack_active_app = [this]() {
+            bind_pack_active_app();
+        };
         actions.test_key = [this](const std::string& cat) {
             std::string err;
             (void)trigger_test(cat, err);
@@ -647,6 +679,7 @@ public:
     }
 
     void request_shutdown() {
+        alive_flag_->store(false, std::memory_order_release);
         if (shutdown_requested_.exchange(true, std::memory_order_acq_rel)) {
             return;
         }
@@ -666,6 +699,7 @@ public:
     }
 
     void shutdown() {
+        alive_flag_->store(false, std::memory_order_release);
         prefs_window_.close();
         config_watcher_.stop();
         context_.stop();
@@ -692,7 +726,12 @@ private:
     void sync_current_device_profile_locked() {
         if (cfg_.remember_device_profiles && !current_device_uid_.empty()) {
             cfg_.device_profiles[current_device_uid_] = typewriter::DeviceAudioProfile{
-                cfg_.volume, cfg_.room_resonance, cfg_.low_cut_enabled};
+                cfg_.volume,
+                cfg_.room_resonance,
+                cfg_.low_cut_enabled,
+                cfg_.pack_name,
+                cfg_.pitch_semitones,
+                cfg_.tone_tilt};
         }
     }
 
@@ -783,9 +822,20 @@ private:
                     cfg_.volume = it->second.volume;
                     cfg_.room_resonance = it->second.room_resonance;
                     cfg_.low_cut_enabled = it->second.low_cut_enabled;
+                    cfg_.pitch_semitones = it->second.pitch_semitones;
+                    cfg_.tone_tilt = it->second.tone_tilt;
+                    if (!it->second.pack_name.empty() &&
+                        it->second.pack_name != cfg_.pack_name) {
+                        std::string dev_pack_err;
+                        if (load_bank_for_config(cfg_, it->second.pack_name, dev_pack_err)) {
+                            cfg_.pack_name = it->second.pack_name;
+                        }
+                    }
                     mixer_.set_master_gain(cfg_.volume);
                     mixer_.set_room_resonance(cfg_.room_resonance);
+                    mixer_.set_tone_tilt(cfg_.tone_tilt);
                     mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+                    router_.update_config(cfg_);
                 } else {
                     sync_current_device_profile_locked();
                 }
@@ -795,22 +845,86 @@ private:
         status_bar_.refresh();
     }
 
+    void toggle_favorite_current_pack() {
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            const std::string target = effective_pack_.empty() ? cfg_.pack_name : effective_pack_;
+            if (target.empty()) {
+                return;
+            }
+            auto it = std::find(cfg_.favorite_packs.begin(), cfg_.favorite_packs.end(), target);
+            if (it != cfg_.favorite_packs.end()) {
+                cfg_.favorite_packs.erase(it);
+            } else {
+                cfg_.favorite_packs.push_back(target);
+            }
+            persist_config_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    void toggle_mute_active_app() {
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            if (active_app_.empty()) {
+                return;
+            }
+            const auto it = cfg_.app_rules.find(active_app_);
+            if (it != cfg_.app_rules.end() && it->second == "mute") {
+                cfg_.app_rules.erase(it);
+            } else {
+                cfg_.app_rules[active_app_] = "mute";
+            }
+            recompute_context_and_mute_locked();
+            persist_config_locked();
+        }
+        status_bar_.refresh();
+    }
+
+    void bind_pack_active_app() {
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            if (active_app_.empty()) {
+                return;
+            }
+            const std::string target = effective_pack_.empty() ? cfg_.pack_name : effective_pack_;
+            const auto it = cfg_.app_rules.find(active_app_);
+            if (it != cfg_.app_rules.end() && it->second == target) {
+                cfg_.app_rules.erase(it);
+            } else {
+                cfg_.app_rules[active_app_] = target;
+            }
+            recompute_context_and_mute_locked();
+            persist_config_locked();
+        }
+        status_bar_.refresh();
+    }
+
     void cycle_next_pack() {
         std::string next_name;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             const auto packs = collect_available_packs_locked();
-            if (packs.size() <= 1) {
+            std::vector<std::string> cycle;
+            for (const auto& fav : cfg_.favorite_packs) {
+                if (std::find(packs.begin(), packs.end(), fav) != packs.end()) {
+                    cycle.push_back(fav);
+                }
+            }
+            if (cycle.size() < 2) {
+                cycle = packs;
+            }
+            if (cycle.size() <= 1) {
                 return;
             }
             size_t idx = 0;
-            for (size_t i = 0; i < packs.size(); ++i) {
-                if (packs[i] == cfg_.pack_name) {
-                    idx = (i + 1) % packs.size();
+            for (size_t i = 0; i < cycle.size(); ++i) {
+                if (cycle[i] == cfg_.pack_name) {
+                    idx = (i + 1) % cycle.size();
                     break;
                 }
             }
-            next_name = packs[idx];
+            next_name = cycle[idx];
         }
         if (!next_name.empty()) {
             std::string err;
@@ -927,6 +1041,32 @@ private:
             std::string err;
             (void)apply_updated_config(next, save_disk, err);
         };
+        cbs.preview_pack = [this]() {
+            std::string err;
+            (void)trigger_test("preview", err);
+        };
+        cbs.import_pack_dir = [this](const std::filesystem::path& src_dir,
+                                     std::string& out_pack,
+                                     std::string& err) -> bool {
+            std::filesystem::path dest_packs;
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                dest_packs = cfg_.packs_dir.empty() ? typewriter::default_packs_dir()
+                                                    : std::filesystem::path(cfg_.packs_dir);
+            }
+            typewriter::ImportedPackSummary sum{};
+            auto decoder = [](const std::filesystem::path& p,
+                              double sr,
+                              typewriter::SampleBuffer& out,
+                              std::string& dec_err) {
+                return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+            };
+            if (!typewriter::import_external_pack(src_dir, dest_packs, "", decoder, sum, err)) {
+                return false;
+            }
+            out_pack = sum.pack_name;
+            return select_pack(out_pack, err);
+        };
         cbs.open_packs_folder = [this]() {
             std::filesystem::path packs_dir;
             {
@@ -979,6 +1119,7 @@ private:
             enabled_.store(cfg_.enabled, std::memory_order_release);
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
+            mixer_.set_tone_tilt(cfg_.tone_tilt);
             mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
             update_mixer_media_boost_locked();
             sync_current_device_profile_locked();
@@ -1006,6 +1147,15 @@ private:
         snap.active_pack = cfg_.pack_name;
         snap.effective_pack = effective_pack_;
         snap.available_packs = collect_available_packs_locked();
+        snap.favorite_packs = cfg_.favorite_packs;
+        if (!active_app_.empty()) {
+            std::string matched;
+            if (typewriter::evaluate_app_rule(cfg_.app_rules, active_app_, matched)) {
+                snap.active_app_rule = matched;
+            }
+            snap.active_app_has_exact_rule =
+                (cfg_.app_rules.find(active_app_) != cfg_.app_rules.end());
+        }
         snap.cg_granted = perms.cg_listen_access;
         snap.hid_granted = perms.hid_listen_access;
         snap.secure_input = input_started_ ? input_.is_secure_input_active()
@@ -1077,7 +1227,9 @@ private:
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
             cfg_.pack_name = next_cfg.pack_name;
             set_effective_pack_locked(cfg_.pack_name);
+            sync_current_device_profile_locked();
             recompute_context_and_mute_locked();
+            persist_config_locked();
         }
         status_bar_.refresh();
         return true;
@@ -1105,6 +1257,7 @@ private:
             enabled_.store(cfg_.enabled, std::memory_order_release);
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
+            mixer_.set_tone_tilt(cfg_.tone_tilt);
             mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
             update_mixer_media_boost_locked();
             sync_current_device_profile_locked();
@@ -1121,6 +1274,48 @@ private:
     }
 
     bool trigger_test(const std::string& cat_str, std::string& err) {
+        if (cat_str == "preview" || cat_str == "rhythm") {
+            struct PreviewStep {
+                int delay_ms;
+                typewriter::KeyCategory cat;
+                float pan;
+                uint32_t id;
+            };
+            static constexpr PreviewStep kSteps[] = {
+                {0, typewriter::KeyCategory::NormalKey, -0.35f, 0x31000001u},
+                {95, typewriter::KeyCategory::NormalKey, -0.12f, 0x31000002u},
+                {185, typewriter::KeyCategory::NormalKey, 0.15f, 0x31000003u},
+                {280, typewriter::KeyCategory::NormalKey, 0.32f, 0x31000004u},
+                {385, typewriter::KeyCategory::Space, 0.0f, 0x31000005u},
+                {525, typewriter::KeyCategory::Return, 0.25f, 0x31000006u},
+            };
+            auto alive = alive_flag_;
+            for (const auto& st : kSteps) {
+                const dispatch_time_t when = dispatch_time(
+                    DISPATCH_TIME_NOW, static_cast<int64_t>(st.delay_ms) * NSEC_PER_MSEC);
+                dispatch_after(when, dispatch_get_main_queue(), ^{
+                    if (!alive->load(std::memory_order_acquire) ||
+                        shutdown_requested_.load(std::memory_order_acquire)) {
+                        return;
+                    }
+                    typewriter::KeyEvent step_ev{};
+                    step_ev.physical_id = st.id;
+                    step_ev.category = st.cat;
+                    step_ev.action = typewriter::KeyAction::Down;
+                    step_ev.source = typewriter::InputSource::Synthetic;
+                    step_ev.timestamp_ns = steady_now_ns();
+                    step_ev.pan_hint = st.pan;
+                    if (input_started_) {
+                        input_.inject_synthetic(step_ev);
+                    } else {
+                        std::lock_guard<std::mutex> lock(synthetic_noinput_mutex_);
+                        on_key_event(step_ev);
+                    }
+                });
+            }
+            return true;
+        }
+
         typewriter::KeyEvent ev{};
         ev.action = typewriter::KeyAction::Down;
         ev.source = typewriter::InputSource::Synthetic;
@@ -1270,6 +1465,27 @@ private:
         } else if (key == "room_resonance") {
             if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.0"; return false; }
             next_cfg.room_resonance = static_cast<float>(dval);
+        } else if (key == "pitch_semitones") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric -6.0..6.0"; return false; }
+            next_cfg.pitch_semitones = static_cast<float>(dval);
+        } else if (key == "tone_tilt") {
+            if (!parse_json_double(val, dval)) { err = "expected numeric -1.0..1.0"; return false; }
+            next_cfg.tone_tilt = static_cast<float>(dval);
+        } else if (key == "favorite_packs") {
+            const auto* s = val ? val->as_string() : nullptr;
+            if (!s) { err = "expected comma-separated pack names or 'none'"; return false; }
+            next_cfg.favorite_packs.clear();
+            if (*s != "none" && *s != "clear") {
+                std::istringstream ss(*s);
+                std::string tok;
+                while (std::getline(ss, tok, ',')) {
+                    const size_t start = tok.find_first_not_of(" \t");
+                    const size_t end = tok.find_last_not_of(" \t");
+                    if (start != std::string::npos) {
+                        next_cfg.favorite_packs.push_back(tok.substr(start, end - start + 1));
+                    }
+                }
+            }
         } else if (key == "stereo_pan_strength") {
             if (!parse_json_double(val, dval)) { err = "expected numeric 0.0..1.0"; return false; }
             next_cfg.stereo_pan_strength = static_cast<float>(dval);
@@ -1326,6 +1542,7 @@ private:
         cfg_ = std::move(next_cfg);
         enabled_.store(cfg_.enabled, std::memory_order_release);
         mixer_.set_room_resonance(cfg_.room_resonance);
+        mixer_.set_tone_tilt(cfg_.tone_tilt);
         mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
         update_mixer_media_boost_locked();
         sync_current_device_profile_locked();
@@ -1424,7 +1641,14 @@ private:
             out.emplace("show_session_stats", cfg_.show_session_stats);
             out.emplace("velocity_dynamics", static_cast<double>(cfg_.velocity_dynamics));
             out.emplace("room_resonance", static_cast<double>(cfg_.room_resonance));
+            out.emplace("pitch_semitones", static_cast<double>(cfg_.pitch_semitones));
+            out.emplace("tone_tilt", static_cast<double>(cfg_.tone_tilt));
             out.emplace("normalize_packs", cfg_.normalize_packs);
+            typewriter::JsonValue::Array favs_arr;
+            for (const auto& f : cfg_.favorite_packs) {
+                favs_arr.emplace_back(f);
+            }
+            out.emplace("favorite_packs", typewriter::JsonValue(std::move(favs_arr)));
             out.emplace("audio_running", audio_.is_running());
             out.emplace("secure_input", input_started_ ? input_.is_secure_input_active()
                                                        : perms.secure_input_active);
@@ -1571,6 +1795,7 @@ private:
     std::atomic<bool> effective_muted_{false};
     std::atomic<typewriter::AutoMuteReason> auto_mute_reason_{typewriter::AutoMuteReason::None};
     std::atomic<bool> shutdown_requested_{false};
+    std::shared_ptr<std::atomic<bool>> alive_flag_ = std::make_shared<std::atomic<bool>>(true);
 
     std::atomic<uint64_t> events_received_{0};
     std::atomic<uint64_t> triggers_emitted_{0};

@@ -18,6 +18,9 @@ struct StatusBarSnapshot {
     std::string active_pack;
     std::string effective_pack;
     std::vector<std::string> available_packs;
+    std::vector<std::string> favorite_packs;
+    std::string active_app_rule;
+    bool active_app_has_exact_rule = false;
     bool cg_granted = false;
     bool hid_granted = false;
     bool secure_input = false;
@@ -44,6 +47,9 @@ struct StatusBarActions {
     std::function<void()> toggle_pause;
     std::function<void(int)> set_volume_pct;
     std::function<void(const std::string&)> select_pack;
+    std::function<void()> toggle_favorite_current_pack;
+    std::function<void()> toggle_mute_active_app;
+    std::function<void()> bind_pack_active_app;
     std::function<void(const std::string&)> test_key;
     std::function<void()> toggle_mute_on_speaker;
     std::function<void()> toggle_mute_on_mic;
