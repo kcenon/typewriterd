@@ -71,4 +71,15 @@ TEST_CASE("MacOS HID usage mapping aligns physical IDs for deduplication") {
     REQUIRE(map_hid_usage(kHIDPage_Consumer, kHIDUsage_Csmr_VolumeIncrement, phys, cat, pan));
     REQUIRE(cat == KeyCategory::MediaVolume);
     REQUIRE(phys == physical_id_from_nx(NX_KEYTYPE_SOUND_UP));
+
+    // Hotkey VK round-trip
+    uint16_t vk = 0;
+    REQUIRE(vk_from_hotkey_key("m", vk) && vk == kVK_ANSI_M);
+    REQUIRE(hotkey_key_from_vk(kVK_ANSI_M) == "m");
+    REQUIRE(vk_from_hotkey_key("space", vk) && vk == kVK_Space);
+    REQUIRE(hotkey_key_from_vk(kVK_Space) == "space");
+    REQUIRE(vk_from_hotkey_key("f12", vk) && vk == kVK_F12);
+    REQUIRE(hotkey_key_from_vk(kVK_F12) == "f12");
+    REQUIRE(!vk_from_hotkey_key("unknown_key", vk));
+    REQUIRE(hotkey_key_from_vk(0xFFFFu).empty());
 }

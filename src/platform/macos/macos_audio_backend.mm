@@ -96,6 +96,27 @@ std::string query_device_name(AudioObjectID dev) {
     return "Default Output";
 }
 
+std::string query_device_uid(AudioObjectID dev, const std::string& fallback_name) {
+    if (dev == kAudioObjectUnknown) {
+        return fallback_name;
+    }
+    CFRef<CFStringRef> uid_ref;
+    UInt32 size = sizeof(CFStringRef);
+    const AudioObjectPropertyAddress addr{
+        kAudioDevicePropertyDeviceUID,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(dev, &addr, 0, nullptr, &size, uid_ref.out_ptr()) == noErr &&
+        uid_ref) {
+        std::string s = cfstring_to_utf8(uid_ref.get());
+        if (!s.empty()) {
+            return s;
+        }
+    }
+    return fallback_name;
+}
+
 uint32_t query_device_buffer_frames(AudioObjectID dev) noexcept {
     if (dev == kAudioObjectUnknown) {
         return 0;
@@ -394,6 +415,7 @@ struct MacOSAudioBackend::Impl {
 
         const double sr = query_device_sample_rate(dev);
         const std::string dev_name = query_device_name(dev);
+        const std::string dev_uid = query_device_uid(dev, dev_name);
         const uint32_t buf_frames = query_device_buffer_frames(dev);
         const bool is_speaker = query_is_builtin_speaker(dev);
 
@@ -478,6 +500,7 @@ struct MacOSAudioBackend::Impl {
         {
             std::lock_guard<std::mutex> lock(info_mutex);
             device_info.name = dev_name;
+            device_info.uid = dev_uid;
             device_info.sample_rate = sr;
             device_info.buffer_frames = buf_frames;
             device_info.active = running.load(std::memory_order_relaxed);

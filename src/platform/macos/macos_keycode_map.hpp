@@ -3,6 +3,8 @@
 #include "typewriter/core/types.hpp"
 
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace typewriter::macos {
 
@@ -17,6 +19,9 @@ namespace typewriter::macos {
 [[nodiscard]] KeyCategory category_from_vk(uint16_t vk) noexcept;
 [[nodiscard]] float pan_from_vk(uint16_t vk) noexcept;
 [[nodiscard]] KeyCategory category_from_nx_keytype(uint32_t nx_keytype) noexcept;
+
+[[nodiscard]] bool vk_from_hotkey_key(std::string_view key, uint16_t& out_vk) noexcept;
+[[nodiscard]] std::string hotkey_key_from_vk(uint16_t vk);
 
 [[nodiscard]] bool map_hid_usage(uint32_t usage_page,
                                  uint32_t usage,
