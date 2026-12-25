@@ -30,6 +30,8 @@ struct Config {
     float velocity_dynamics = 0.25f;
     float room_resonance = 0.15f;
     bool low_cut_enabled = false;
+    bool media_boost_enabled = true;
+    float media_boost_db = 12.0f;
     bool normalize_packs = true;
     bool mute_on_builtin_speaker = false;
     bool mute_on_mic_active = false;

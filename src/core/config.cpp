@@ -28,6 +28,7 @@ void clamp_config(Config& cfg) noexcept {
     cfg.stereo_pan_strength = std::clamp(cfg.stereo_pan_strength, 0.0f, 1.0f);
     cfg.velocity_dynamics = std::clamp(cfg.velocity_dynamics, 0.0f, 1.0f);
     cfg.room_resonance = std::clamp(cfg.room_resonance, 0.0f, 1.0f);
+    cfg.media_boost_db = std::clamp(cfg.media_boost_db, 0.0f, 24.0f);
     cfg.margin_bell_column = std::clamp(cfg.margin_bell_column, 1u, 240u);
     cfg.idle_timeout_ms = std::clamp(cfg.idle_timeout_ms, 0u, 300000u);
     cfg.preferred_buffer_frames = std::clamp(cfg.preferred_buffer_frames, 32u, 2048u);
@@ -161,6 +162,8 @@ bool load_config_file(const std::filesystem::path& path,
     read_num("velocity_dynamics", out.velocity_dynamics);
     read_num("room_resonance", out.room_resonance);
     read_bool("low_cut_enabled", out.low_cut_enabled);
+    read_bool("media_boost_enabled", out.media_boost_enabled);
+    read_num("media_boost_db", out.media_boost_db);
     read_bool("normalize_packs", out.normalize_packs);
     read_bool("mute_on_builtin_speaker", out.mute_on_builtin_speaker);
     read_bool("mute_on_mic_active", out.mute_on_mic_active);
@@ -243,6 +246,8 @@ bool save_config_file(const std::filesystem::path& path,
     obj.emplace("velocity_dynamics", static_cast<double>(normalized.velocity_dynamics));
     obj.emplace("room_resonance", static_cast<double>(normalized.room_resonance));
     obj.emplace("low_cut_enabled", normalized.low_cut_enabled);
+    obj.emplace("media_boost_enabled", normalized.media_boost_enabled);
+    obj.emplace("media_boost_db", static_cast<double>(normalized.media_boost_db));
     obj.emplace("normalize_packs", normalized.normalize_packs);
     obj.emplace("mute_on_builtin_speaker", normalized.mute_on_builtin_speaker);
     obj.emplace("mute_on_mic_active", normalized.mute_on_mic_active);
