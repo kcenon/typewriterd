@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -112,6 +113,51 @@ uint32_t query_device_buffer_frames(AudioObjectID dev) noexcept {
     return 0;
 }
 
+bool query_is_builtin_speaker(AudioObjectID dev) {
+    if (dev == kAudioObjectUnknown) {
+        return false;
+    }
+    UInt32 transport = 0;
+    UInt32 tsize = sizeof(transport);
+    const AudioObjectPropertyAddress taddr{
+        kAudioDevicePropertyTransportType,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(dev, &taddr, 0, nullptr, &tsize, &transport) != noErr ||
+        transport != kAudioDeviceTransportTypeBuiltIn) {
+        return false;
+    }
+
+    constexpr UInt32 kDataSourceInternalSpeaker = 0x6973706Bu;  // "ispk"
+    constexpr UInt32 kDataSourceHeadphones = 0x6864706Eu;       // "hdpn"
+    UInt32 source = 0;
+    UInt32 ssize = sizeof(source);
+    const AudioObjectPropertyAddress saddr{
+        kAudioDevicePropertyDataSource,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(dev, &saddr, 0, nullptr, &ssize, &source) == noErr) {
+        if (source == kDataSourceHeadphones) {
+            return false;
+        }
+        return source == kDataSourceInternalSpeaker;
+    }
+
+    const std::string name = query_device_name(dev);
+    std::string lower;
+    lower.reserve(name.size());
+    for (char c : name) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (lower.find("headphone") != std::string::npos) {
+        return false;
+    }
+    return lower.find("speaker") != std::string::npos ||
+           lower.find("built-in") != std::string::npos;
+}
+
 void try_apply_preferred_buffer_frames(AudioObjectID dev, uint32_t preferred) noexcept {
     if (dev == kAudioObjectUnknown || preferred == 0) {
         return;
@@ -164,6 +210,7 @@ struct MacOSAudioBackend::Impl {
     AudioObjectPropertyListenerBlock default_dev_block = nil;
     AudioObjectPropertyListenerBlock device_rate_block = nil;
     AudioObjectPropertyListenerBlock device_alive_block = nil;
+    AudioObjectPropertyListenerBlock device_source_block = nil;
 
     std::atomic<bool> initialized{false};
     std::atomic<bool> running{false};
@@ -278,6 +325,16 @@ struct MacOSAudioBackend::Impl {
                 watched_device, &alive_addr, hal_queue, device_alive_block);
             device_alive_block = nil;
         }
+        if (device_source_block) {
+            const AudioObjectPropertyAddress src_addr{
+                kAudioDevicePropertyDataSource,
+                kAudioDevicePropertyScopeOutput,
+                kAudioObjectPropertyElementMain,
+            };
+            (void)AudioObjectRemovePropertyListenerBlock(
+                watched_device, &src_addr, hal_queue, device_source_block);
+            device_source_block = nil;
+        }
         watched_device = kAudioObjectUnknown;
     }
 
@@ -299,6 +356,11 @@ struct MacOSAudioBackend::Impl {
             raw->reconfig_requested.store(true, std::memory_order_release);
             raw->signal_pipe();
         };
+        device_source_block = ^(UInt32 /*inNumberAddresses*/,
+                                const AudioObjectPropertyAddress* /*inAddresses*/) {
+            raw->reconfig_requested.store(true, std::memory_order_release);
+            raw->signal_pipe();
+        };
 
         const AudioObjectPropertyAddress rate_addr{
             kAudioDevicePropertyNominalSampleRate,
@@ -315,6 +377,14 @@ struct MacOSAudioBackend::Impl {
         };
         (void)AudioObjectAddPropertyListenerBlock(
             dev, &alive_addr, hal_queue, device_alive_block);
+
+        const AudioObjectPropertyAddress src_addr{
+            kAudioDevicePropertyDataSource,
+            kAudioDevicePropertyScopeOutput,
+            kAudioObjectPropertyElementMain,
+        };
+        (void)AudioObjectAddPropertyListenerBlock(
+            dev, &src_addr, hal_queue, device_source_block);
     }
 
     bool configure_audio_unit(std::string& err) {
@@ -325,6 +395,7 @@ struct MacOSAudioBackend::Impl {
         const double sr = query_device_sample_rate(dev);
         const std::string dev_name = query_device_name(dev);
         const uint32_t buf_frames = query_device_buffer_frames(dev);
+        const bool is_speaker = query_is_builtin_speaker(dev);
 
         AudioComponentDescription desc{};
         desc.componentType = kAudioUnitType_Output;
@@ -403,12 +474,19 @@ struct MacOSAudioBackend::Impl {
             hooks.on_sample_rate(hooks.context, sr);
         }
 
+        AudioDeviceInfo dev_snapshot{};
         {
             std::lock_guard<std::mutex> lock(info_mutex);
             device_info.name = dev_name;
             device_info.sample_rate = sr;
             device_info.buffer_frames = buf_frames;
             device_info.active = running.load(std::memory_order_relaxed);
+            device_info.is_builtin_speaker = is_speaker;
+            dev_snapshot = device_info;
+        }
+
+        if (hooks.on_device_changed) {
+            hooks.on_device_changed(hooks.context, dev_snapshot);
         }
 
         if (hal_queue) {

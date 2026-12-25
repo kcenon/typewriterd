@@ -124,9 +124,26 @@ struct MacOSInputBackend::Impl {
     std::array<HidKeyState, 32> hid_states{};
     size_t hid_state_cursor = 0;
 
+    std::mutex hotkey_mutex;
+    HotkeyCallback hotkey_callback;
+    std::atomic<bool> toggle_hotkey_enabled{true};
+
     std::atomic<bool> running{false};
     std::atomic<bool> secure_input_active{false};
     std::atomic<uint64_t> tap_timeouts{0};
+
+    void trigger_toggle_hotkey() {
+        HotkeyCallback cb;
+        {
+            std::lock_guard<std::mutex> lock(hotkey_mutex);
+            cb = hotkey_callback;
+        }
+        if (cb) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                cb();
+            });
+        }
+    }
 
     void emit(const KeyEvent& ev) {
         if (callback) {
@@ -258,6 +275,17 @@ struct MacOSInputBackend::Impl {
                 CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode));
             const bool is_repeat =
                 CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
+            const CGEventFlags flags = CGEventGetFlags(event);
+            constexpr CGEventFlags kReqMods =
+                kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskCommand;
+            constexpr CGEventFlags kRelMods = kReqMods | kCGEventFlagMaskShift;
+            if (!is_repeat &&
+                vk == kVK_ANSI_M &&
+                self->toggle_hotkey_enabled.load(std::memory_order_relaxed) &&
+                (flags & kRelMods) == kReqMods) {
+                self->trigger_toggle_hotkey();
+                return event;
+            }
             self->emit(KeyEvent{
                 physical_id_from_vk(vk),
                 category_from_vk(vk),
@@ -579,6 +607,19 @@ bool MacOSInputBackend::is_secure_input_active() const noexcept {
 
 uint64_t MacOSInputBackend::tap_timeout_count() const noexcept {
     return impl_ ? impl_->tap_timeouts.load(std::memory_order_relaxed) : 0;
+}
+
+void MacOSInputBackend::set_toggle_hotkey_enabled(bool enabled) noexcept {
+    if (impl_) {
+        impl_->toggle_hotkey_enabled.store(enabled, std::memory_order_relaxed);
+    }
+}
+
+void MacOSInputBackend::set_toggle_hotkey_callback(HotkeyCallback cb) {
+    if (impl_) {
+        std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
+        impl_->hotkey_callback = std::move(cb);
+    }
 }
 
 }  // namespace typewriter::macos

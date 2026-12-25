@@ -55,6 +55,8 @@ add_library(typewriter_platform_macos STATIC
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
     src/platform/macos/macos_status_bar.mm
+    src/platform/macos/macos_context_monitor.mm
+    src/platform/macos/macos_config_watcher.mm
     src/platform/macos/macos_keycode_map.cpp
 )
 
@@ -64,6 +66,8 @@ set_source_files_properties(
     src/platform/macos/macos_input_backend.mm
     src/platform/macos/macos_power_monitor.mm
     src/platform/macos/macos_status_bar.mm
+    src/platform/macos/macos_context_monitor.mm
+    src/platform/macos/macos_config_watcher.mm
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
 
