@@ -37,6 +37,7 @@ add_library(typewriter_core STATIC
     src/audio/typewriter_synth.cpp
     src/audio/wav_loader.cpp
     src/audio/polyphonic_mixer.cpp
+    src/ipc/control_protocol.cpp
 )
 
 target_include_directories(typewriter_core PUBLIC
@@ -145,6 +146,7 @@ add_executable(typewriter_tests
     tests/test_synth_and_wav.cpp
     tests/test_config.cpp
     tests/test_macos_keycode_map.cpp
+    tests/test_ipc_protocol.cpp
 )
 
 target_compile_definitions(typewriter_tests PRIVATE

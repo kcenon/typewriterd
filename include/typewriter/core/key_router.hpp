@@ -32,6 +32,7 @@ public:
                                size_t max_out) noexcept;
 
     void reset_state() noexcept;
+    void request_reset() noexcept;
 
     [[nodiscard]] uint32_t current_column() const noexcept { return column_; }
     [[nodiscard]] uint64_t deduped_count() const noexcept {
@@ -69,6 +70,7 @@ private:
     std::mutex pending_mutex_;
     Config pending_cfg_{};
     std::atomic<bool> config_dirty_{false};
+    std::atomic<bool> reset_requested_{false};
 
     std::array<std::atomic<uint16_t>, kTotalSoundSlots> slot_counts_{};
     std::array<DedupEntry, 32> recent_{};

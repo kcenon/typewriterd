@@ -1,0 +1,133 @@
+# typewriterd
+
+Low-latency, privacy-preserving macOS background typewriter sound daemon written in C++20 and Objective-C++ with CMake.
+
+## Features
+
+- **System-wide input observation**: Captures keystrokes across all macOS applications using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`.
+- **Full special-key & repeat coverage**:
+  - Standard typing keys, Space, Return/Numpad Enter, Backspace, Forward Delete, Tab, Escape, Arrow/Navigation keys, F1-F20.
+  - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
+  - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
+  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting and de-clicked voice stealing) and OS key-hold auto-repeat with configurable rate limit.
+- **Zero-dependency built-in DSP typewriter audio + WAV/CAF/AIFF/M4A sound packs**: Works immediately out of the box and supports custom sound packs with automatic fallback.
+- **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
+- **Privacy by design**: Inspects only hardware key codes and action types (`down`/`up`/`repeat`). Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
+
+## Build & Test
+
+Requires macOS 13+ with Xcode Command Line Tools (`clang++`), `cmake`, and `ninja`.
+
+```bash
+# Debug build and unit tests
+cmake --preset macos-debug
+cmake --build --preset macos-debug
+ctest --preset macos-debug --output-on-failure
+
+# AddressSanitizer + UndefinedBehaviorSanitizer build and tests
+cmake --preset macos-asan
+cmake --build --preset macos-asan
+ctest --preset macos-asan --output-on-failure
+
+# Release build + bundle signing
+cmake --preset macos-release
+cmake --build --preset macos-release
+./scripts/sign-bundle.sh build/macos-release/TypewriterDaemon.app
+```
+
+## Diagnostics & Local Run
+
+```bash
+# Check Input Monitoring and Secure Event Input status
+./build/macos-release/TypewriterDaemon.app/Contents/MacOS/typewriterd --check-permissions
+
+# Test CoreAudio burst playback and automatic idle suspend
+./build/macos-release/TypewriterDaemon.app/Contents/MacOS/typewriterd --self-test-audio
+
+# Run in foreground (logs categories/actions only if --debug-events is passed)
+./build/macos-release/TypewriterDaemon.app/Contents/MacOS/typewriterd --foreground --debug-events
+```
+
+## Controlling the Daemon (`typewriterctl`)
+
+```bash
+typewriterctl status
+typewriterctl pause
+typewriterctl resume
+typewriterctl toggle
+typewriterctl volume 75
+typewriterctl pack builtin
+typewriterctl reload
+typewriterctl test return
+typewriterctl test bell
+typewriterctl shutdown
+```
+
+Add `--json` to print raw JSON responses or `--socket <path>` to target a custom socket.
+
+## Configuration (`~/.config/typewriterd/config.json`)
+
+```json
+{
+  "volume": 0.8,
+  "pack_name": "builtin",
+  "packs_dir": "~/.config/typewriterd/packs",
+  "enabled": true,
+  "key_up_enabled": true,
+  "key_up_gain": 0.35,
+  "auto_repeat_enabled": true,
+  "auto_repeat_gain": 0.85,
+  "max_repeat_hz": 35,
+  "stereo_pan_strength": 0.5,
+  "margin_bell_mode": "at_column",
+  "margin_bell_column": 72,
+  "idle_timeout_ms": 5000,
+  "preferred_buffer_frames": 128
+}
+```
+
+`margin_bell_mode` accepts `"off"`, `"on_return"`, or `"at_column"`.
+
+## Custom Sound Packs (`~/.config/typewriterd/packs/<pack>/pack.json`)
+
+```json
+{
+  "name": "vintage_royal",
+  "normal": ["key1.wav", "key2.wav", "key3.wav"],
+  "space": ["space.wav"],
+  "return": ["return.wav"],
+  "backspace": ["backspace.wav"],
+  "modifier": ["shift.wav"],
+  "key_up": ["keyup.wav"],
+  "margin_bell": ["bell.wav"]
+}
+```
+
+Any omitted key category automatically falls back to the built-in DSP typewriter synthesizer. WAV (16/24-bit PCM, 32-bit float) and macOS `ExtAudioFile` formats (`.caf`, `.aiff`, `.m4a`) are preloaded into memory at 48 kHz.
+
+## Installing as a `launchd` Aqua Agent
+
+### Persistent Code Signing (Recommended)
+
+Ad-hoc signatures (`SIGN_IDENTITY="-"`) change CDHash on rebuild, requiring you to re-toggle Input Monitoring in System Settings after updates. To keep permissions across rebuilds, create a local self-signed Code Signing certificate in **Keychain Access** (`Keychain Access > Certificate Assistant > Create a Certificate...`, Identity Type: `Self Signed Root`, Certificate Type: `Code Signing`, name e.g. `TypewriterDaemon Local`), then sign with:
+
+```bash
+SIGN_IDENTITY="TypewriterDaemon Local" ./scripts/install-agent.sh
+```
+
+### Install & Uninstall
+
+```bash
+./scripts/install-agent.sh
+./scripts/uninstall-agent.sh
+```
+
+After installing, grant **Input Monitoring** to `~/Applications/TypewriterDaemon.app` under **System Settings > Privacy & Security > Input Monitoring**, then restart the agent:
+
+```bash
+launchctl kickstart -k "gui/$(id -u)/com.kcenon.typewriterd"
+```
+
+## macOS Secure Event Input Limitation
+
+When macOS **Secure Event Input** (`EnableSecureEventInput`) is active (for example in password fields, Touch ID prompts, `sudo` prompts, or Terminal's *Secure Keyboard Entry*), the operating system blocks all third-party `CGEventTap` and `IOHIDManager` keyboard callbacks by design. `typewriterd` automatically resets modifier state while Secure Input is active, reports `secure_input: true` in `typewriterctl status`, and resumes sound feedback immediately when normal input focus returns.

@@ -28,6 +28,9 @@ void KeyRouter::update_slot_counts(const SoundBank& bank) noexcept {
 }
 
 void KeyRouter::sync_pending_config() noexcept {
+    if (reset_requested_.exchange(false, std::memory_order_acq_rel)) {
+        reset_state();
+    }
     if (config_dirty_.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lock(pending_mutex_);
         if (config_dirty_.load(std::memory_order_relaxed)) {
@@ -35,6 +38,10 @@ void KeyRouter::sync_pending_config() noexcept {
             config_dirty_.store(false, std::memory_order_release);
         }
     }
+}
+
+void KeyRouter::request_reset() noexcept {
+    reset_requested_.store(true, std::memory_order_release);
 }
 
 void KeyRouter::reset_state() noexcept {

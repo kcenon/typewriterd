@@ -1,20 +1,52 @@
+#import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <IOKit/hidsystem/IOHIDLib.h>
+#import <dispatch/dispatch.h>
 
 #include "platform/macos/macos_audio_backend.hpp"
+#include "platform/macos/macos_audio_decoder.hpp"
+#include "platform/macos/macos_input_backend.hpp"
+#include "platform/macos/macos_power_monitor.hpp"
 #include "typewriter/audio/polyphonic_mixer.hpp"
 #include "typewriter/audio/typewriter_synth.hpp"
+#include "typewriter/audio/wav_loader.hpp"
+#include "typewriter/core/config.hpp"
+#include "typewriter/core/json.hpp"
 #include "typewriter/core/key_router.hpp"
+#include "typewriter/core/spsc_ring_buffer.hpp"
+#include "typewriter/ipc/control_protocol.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <csignal>
+#include <filesystem>
 #include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
 #include <string_view>
 #include <thread>
 
 namespace {
+
+constexpr uint32_t kSyntheticBellId = 0xFFFFFFFFu;
+
+struct DebugEventRecord {
+    typewriter::KeyCategory category;
+    typewriter::KeyAction action;
+    typewriter::InputSource source;
+    float pan;
+};
+
+uint64_t steady_now_ns() noexcept {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
 
 const char* hid_access_to_string(IOHIDAccessType access) noexcept {
     switch (access) {
@@ -92,7 +124,7 @@ int run_self_test_audio() {
             (void)mixer.enqueue(trigs[k]);
         }
         audio.request_wake();
-        ts += 33'000'000ULL;  // ~30Hz rapid burst
+        ts += 33'000'000ULL;
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
     }
 
@@ -106,7 +138,6 @@ int run_self_test_audio() {
     }
     std::cout << "audio_woke=" << (woke_up ? "true" : "false") << '\n';
 
-    // Wait up to 2.5s for 1000ms auto-idle stop
     bool auto_slept = false;
     for (int i = 0; i < 25; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -127,39 +158,526 @@ int run_self_test_audio() {
     return 0;
 }
 
+std::unique_ptr<typewriter::SoundBank> load_bank_for_config(
+    const typewriter::Config& cfg,
+    std::string& err) {
+    if (cfg.pack_name == "builtin" || cfg.pack_name.empty()) {
+        return typewriter::synthesize_builtin_typewriter_bank(typewriter::kCanonicalSampleRate);
+    }
+    const std::filesystem::path packs_root =
+        cfg.packs_dir.empty() ? typewriter::default_packs_dir()
+                              : std::filesystem::path(cfg.packs_dir);
+    const std::filesystem::path pack_dir = packs_root / cfg.pack_name;
+    return typewriter::load_sound_pack(
+        pack_dir,
+        typewriter::kCanonicalSampleRate,
+        [](const std::filesystem::path& p,
+           double sr,
+           typewriter::SampleBuffer& out,
+           std::string& dec_err) {
+            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+        },
+        err);
+}
+
+typewriter::JsonValue make_error_response(const std::string& msg) {
+    typewriter::JsonValue::Object obj;
+    obj.emplace("ok", false);
+    obj.emplace("error", msg);
+    return typewriter::JsonValue(std::move(obj));
+}
+
+typewriter::JsonValue make_ok_message(const std::string& msg) {
+    typewriter::JsonValue::Object obj;
+    obj.emplace("ok", true);
+    obj.emplace("message", msg);
+    return typewriter::JsonValue(std::move(obj));
+}
+
+struct DaemonOptions {
+    bool check_permissions = false;
+    bool self_test_audio = false;
+    bool debug_events = false;
+    bool foreground = false;
+    bool no_input = false;
+    bool has_custom_config = false;
+    std::filesystem::path config_path = typewriter::default_config_path();
+    std::filesystem::path socket_path = typewriter::ipc::default_socket_path();
+};
+
+class DaemonRuntime {
+public:
+    explicit DaemonRuntime(DaemonOptions opts)
+        : opts_(std::move(opts)),
+          mixer_(nullptr, 0.80f),
+          router_(cfg_) {}
+
+    ~DaemonRuntime() {
+        shutdown();
+    }
+
+    bool start(std::string& err) {
+        if (opts_.has_custom_config || std::filesystem::exists(opts_.config_path)) {
+            if (!typewriter::load_config_file(opts_.config_path, cfg_, err)) {
+                return false;
+            }
+        } else {
+            typewriter::clamp_config(cfg_);
+        }
+
+        auto bank = load_bank_for_config(cfg_, err);
+        if (!bank) {
+            if (cfg_.pack_name != "builtin") {
+                std::cerr << "Warning: failed loading pack '" << cfg_.pack_name
+                          << "' (" << err << "); falling back to builtin synth\n";
+                cfg_.pack_name = "builtin";
+                bank = typewriter::synthesize_builtin_typewriter_bank(
+                    typewriter::kCanonicalSampleRate);
+            } else {
+                return false;
+            }
+        }
+
+        enabled_.store(cfg_.enabled, std::memory_order_release);
+        mixer_.set_master_gain(cfg_.volume);
+        router_.update_config(cfg_);
+        router_.update_slot_counts(*bank);
+        mixer_.swap_sound_bank(std::move(bank), false);
+
+        typewriter::AudioRenderHooks hooks{};
+        hooks.context = &mixer_;
+        hooks.render = [](void* ctx, float* out_l, float* out_r, uint32_t frames) noexcept {
+            static_cast<typewriter::PolyphonicMixer*>(ctx)->render(out_l, out_r, frames);
+        };
+        hooks.silent_frames = [](void* ctx) noexcept -> uint64_t {
+            return static_cast<typewriter::PolyphonicMixer*>(ctx)->silent_frames();
+        };
+        hooks.on_sample_rate = [](void* ctx, double sr) noexcept {
+            static_cast<typewriter::PolyphonicMixer*>(ctx)->set_output_sample_rate(sr);
+        };
+
+        if (!audio_.initialize(hooks, cfg_.preferred_buffer_frames, cfg_.idle_timeout_ms, err)) {
+            return false;
+        }
+
+        if (opts_.debug_events) {
+            debug_stop_.store(false, std::memory_order_release);
+            debug_thread_ = std::thread([this]() { debug_log_loop(); });
+        }
+
+        if (!opts_.no_input) {
+            if (!input_.start([this](const typewriter::KeyEvent& ev) { on_key_event(ev); }, err)) {
+                shutdown();
+                return false;
+            }
+            input_started_ = true;
+        }
+
+        power_.start(
+            [this]() {
+                router_.request_reset();
+                audio_.sleep_now();
+            },
+            [this]() {
+                if (input_started_) {
+                    input_.recover_after_wake();
+                }
+            });
+
+        if (!ipc_.start(
+                opts_.socket_path,
+                [this](const typewriter::JsonValue& req) { return handle_ipc(req); },
+                err)) {
+            shutdown();
+            return false;
+        }
+
+        return true;
+    }
+
+    void request_shutdown() {
+        if (shutdown_requested_.exchange(true, std::memory_order_acq_rel)) {
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSApp stop:nil];
+            NSEvent* wake_event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                                     location:NSMakePoint(0, 0)
+                                                modifierFlags:0
+                                                    timestamp:0
+                                                 windowNumber:0
+                                                      context:nil
+                                                      subtype:0
+                                                        data1:0
+                                                        data2:0];
+            [NSApp postEvent:wake_event atStart:YES];
+        });
+    }
+
+    void shutdown() {
+        ipc_.stop();
+        power_.stop();
+        if (input_started_) {
+            input_.stop();
+            input_started_ = false;
+        }
+        audio_.shutdown();
+        if (debug_thread_.joinable()) {
+            debug_stop_.store(true, std::memory_order_release);
+            debug_thread_.join();
+        }
+    }
+
+private:
+    void on_key_event(const typewriter::KeyEvent& ev) noexcept {
+        events_received_.fetch_add(1, std::memory_order_relaxed);
+        if (opts_.debug_events) {
+            (void)debug_ring_.try_push(DebugEventRecord{
+                ev.category, ev.action, ev.source, ev.pan_hint});
+        }
+        if (!enabled_.load(std::memory_order_relaxed) ||
+            paused_.load(std::memory_order_relaxed)) {
+            return;
+        }
+
+        if (ev.source == typewriter::InputSource::Synthetic &&
+            ev.physical_id == kSyntheticBellId) {
+            const typewriter::SoundTrigger bell{
+                typewriter::kSlotMarginBell, 0, 0.85f, 1.0f, 0.12f};
+            if (mixer_.enqueue(bell)) {
+                triggers_emitted_.fetch_add(1, std::memory_order_relaxed);
+                audio_.request_wake();
+            }
+            return;
+        }
+
+        std::array<typewriter::SoundTrigger, 4> trigs{};
+        const size_t n = router_.route(ev, trigs.data(), trigs.size());
+        for (size_t i = 0; i < n; ++i) {
+            if (mixer_.enqueue(trigs[i])) {
+                triggers_emitted_.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        if (n > 0) {
+            audio_.request_wake();
+        }
+    }
+
+    void debug_log_loop() {
+        while (!debug_stop_.load(std::memory_order_acquire)) {
+            DebugEventRecord rec{};
+            bool printed = false;
+            while (debug_ring_.try_pop(rec)) {
+                std::cout << "[event] category=" << typewriter::to_string(rec.category)
+                          << " action=" << typewriter::to_string(rec.action)
+                          << " source=" << typewriter::to_string(rec.source)
+                          << " pan=" << rec.pan << '\n';
+                printed = true;
+            }
+            if (printed) {
+                std::cout.flush();
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        }
+    }
+
+    typewriter::JsonValue handle_ipc(const typewriter::JsonValue& req) {
+        const auto* cmd_val = req.find("cmd");
+        if (!cmd_val || !cmd_val->as_string()) {
+            return make_error_response("missing string field 'cmd'");
+        }
+        const std::string& cmd = *cmd_val->as_string();
+
+        if (cmd == "status") {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            const auto dev = audio_.current_device();
+            const auto perms = input_.check_permissions();
+
+            typewriter::JsonValue::Object dev_obj;
+            dev_obj.emplace("name", dev.name);
+            dev_obj.emplace("sample_rate", dev.sample_rate);
+            dev_obj.emplace("buffer_frames", dev.buffer_frames);
+            dev_obj.emplace("active", dev.active);
+
+            typewriter::JsonValue::Object perm_obj;
+            perm_obj.emplace("cg_listen_access", perms.cg_listen_access);
+            perm_obj.emplace("hid_listen_access", perms.hid_listen_access);
+            perm_obj.emplace("secure_input_active", perms.secure_input_active);
+
+            typewriter::JsonValue::Object stats_obj;
+            stats_obj.emplace("events_received", events_received_.load(std::memory_order_relaxed));
+            stats_obj.emplace("events_deduped", router_.deduped_count());
+            stats_obj.emplace("triggers_emitted", triggers_emitted_.load(std::memory_order_relaxed));
+            stats_obj.emplace("triggers_dropped", mixer_.triggers_dropped());
+            stats_obj.emplace("tap_timeouts", input_.tap_timeout_count());
+            stats_obj.emplace("voices_stolen", mixer_.voices_stolen());
+
+            typewriter::JsonValue::Object out;
+            out.emplace("ok", true);
+            out.emplace("version", std::string(TYPEWRITERD_VERSION));
+            out.emplace("enabled", enabled_.load(std::memory_order_relaxed));
+            out.emplace("paused", paused_.load(std::memory_order_relaxed));
+            out.emplace("input_active", input_started_);
+            out.emplace("volume", static_cast<int>(std::lround(cfg_.volume * 100.0f)));
+            out.emplace("pack", cfg_.pack_name);
+            out.emplace("audio_running", audio_.is_running());
+            out.emplace("secure_input", input_started_ ? input_.is_secure_input_active()
+                                                       : perms.secure_input_active);
+            out.emplace("audio_device", typewriter::JsonValue(std::move(dev_obj)));
+            out.emplace("permissions", typewriter::JsonValue(std::move(perm_obj)));
+            out.emplace("stats", typewriter::JsonValue(std::move(stats_obj)));
+            return typewriter::JsonValue(std::move(out));
+        }
+
+        if (cmd == "pause") {
+            paused_.store(true, std::memory_order_release);
+            audio_.sleep_now();
+            return make_ok_message("paused");
+        }
+
+        if (cmd == "resume") {
+            paused_.store(false, std::memory_order_release);
+            return make_ok_message("resumed");
+        }
+
+        if (cmd == "toggle") {
+            const bool now_paused = !paused_.load(std::memory_order_acquire);
+            paused_.store(now_paused, std::memory_order_release);
+            if (now_paused) {
+                audio_.sleep_now();
+            }
+            return make_ok_message(now_paused ? "paused" : "resumed");
+        }
+
+        if (cmd == "volume") {
+            const auto* val = req.find("value");
+            if (!val || !val->as_number()) {
+                return make_error_response("volume command requires numeric 'value' (0..100)");
+            }
+            const int pct = std::clamp(static_cast<int>(std::lround(*val->as_number())), 0, 100);
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            cfg_.volume = static_cast<float>(pct) / 100.0f;
+            mixer_.set_master_gain(cfg_.volume);
+            return make_ok_message("volume=" + std::to_string(pct) + "%");
+        }
+
+        if (cmd == "pack") {
+            const auto* name_val = req.find("name");
+            if (!name_val || !name_val->as_string() || name_val->as_string()->empty()) {
+                return make_error_response("pack command requires non-empty string 'name'");
+            }
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            typewriter::Config next_cfg = cfg_;
+            next_cfg.pack_name = *name_val->as_string();
+            std::string load_err;
+            auto next_bank = load_bank_for_config(next_cfg, load_err);
+            if (!next_bank) {
+                return make_error_response(load_err);
+            }
+            router_.update_slot_counts(*next_bank);
+            mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+            cfg_.pack_name = next_cfg.pack_name;
+            return make_ok_message("pack=" + cfg_.pack_name);
+        }
+
+        if (cmd == "reload") {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            typewriter::Config next_cfg;
+            if (opts_.has_custom_config || std::filesystem::exists(opts_.config_path)) {
+                std::string load_err;
+                if (!typewriter::load_config_file(opts_.config_path, next_cfg, load_err)) {
+                    return make_error_response(load_err);
+                }
+            } else {
+                next_cfg = cfg_;
+                typewriter::clamp_config(next_cfg);
+            }
+
+            std::string bank_err;
+            auto next_bank = load_bank_for_config(next_cfg, bank_err);
+            if (!next_bank) {
+                return make_error_response(bank_err);
+            }
+            cfg_ = std::move(next_cfg);
+            enabled_.store(cfg_.enabled, std::memory_order_release);
+            mixer_.set_master_gain(cfg_.volume);
+            audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
+            audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
+            router_.update_config(cfg_);
+            router_.update_slot_counts(*next_bank);
+            mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
+            return make_ok_message("reloaded");
+        }
+
+        if (cmd == "test") {
+            std::string cat_str = "normal";
+            if (const auto* c = req.find("category"); c && c->as_string() && !c->as_string()->empty()) {
+                cat_str = *c->as_string();
+            }
+
+            typewriter::KeyEvent ev{};
+            ev.action = typewriter::KeyAction::Down;
+            ev.source = typewriter::InputSource::Synthetic;
+            ev.timestamp_ns = steady_now_ns();
+            ev.pan_hint = 0.0f;
+
+            if (cat_str == "bell" || cat_str == "margin_bell") {
+                ev.physical_id = kSyntheticBellId;
+                ev.category = typewriter::KeyCategory::Return;
+            } else {
+                typewriter::KeyCategory cat = typewriter::KeyCategory::NormalKey;
+                if (!typewriter::parse_key_category(cat_str, cat)) {
+                    return make_error_response("unknown key category: " + cat_str);
+                }
+                ev.physical_id = 0x30000000u | static_cast<uint32_t>(cat);
+                ev.category = cat;
+            }
+
+            if (input_started_) {
+                input_.inject_synthetic(ev);
+            } else {
+                std::lock_guard<std::mutex> lock(synthetic_noinput_mutex_);
+                on_key_event(ev);
+            }
+            return make_ok_message("triggered:" + cat_str);
+        }
+
+        if (cmd == "shutdown") {
+            request_shutdown();
+            return make_ok_message("shutting down");
+        }
+
+        return make_error_response("unknown command: " + cmd);
+    }
+
+    DaemonOptions opts_;
+    std::mutex state_mutex_;
+    std::mutex synthetic_noinput_mutex_;
+    typewriter::Config cfg_{};
+    typewriter::PolyphonicMixer mixer_;
+    typewriter::KeyRouter router_;
+    typewriter::macos::MacOSAudioBackend audio_;
+    typewriter::macos::MacOSInputBackend input_;
+    typewriter::macos::MacOSPowerMonitor power_;
+    typewriter::ipc::ControlServer ipc_;
+
+    bool input_started_ = false;
+    std::atomic<bool> enabled_{true};
+    std::atomic<bool> paused_{false};
+    std::atomic<bool> shutdown_requested_{false};
+
+    std::atomic<uint64_t> events_received_{0};
+    std::atomic<uint64_t> triggers_emitted_{0};
+
+    typewriter::SpscRingBuffer<DebugEventRecord, 256> debug_ring_{};
+    std::atomic<bool> debug_stop_{true};
+    std::thread debug_thread_;
+};
+
 void print_help() {
     std::cout << "typewriterd " << TYPEWRITERD_VERSION << "\n"
               << "Usage: typewriterd [options]\n"
               << "  --check-permissions  Print macOS Input Monitoring and Secure Input status\n"
               << "  --self-test-audio    Run CoreAudio burst playback and auto-idle test\n"
+              << "  --debug-events       Log key categories/actions (never characters)\n"
+              << "  --config <path>      Use custom config.json path\n"
+              << "  --socket <path>      Use custom control Unix socket path\n"
+              << "  --foreground         Run in foreground (default behavior)\n"
+              << "  --no-input           Run audio and IPC without opening global input taps\n"
               << "  --version            Print version\n"
               << "  --help               Show help\n";
+}
+
+bool parse_args(int argc, char* argv[], DaemonOptions& opts) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--check-permissions") {
+            opts.check_permissions = true;
+        } else if (arg == "--self-test-audio") {
+            opts.self_test_audio = true;
+        } else if (arg == "--debug-events") {
+            opts.debug_events = true;
+        } else if (arg == "--foreground") {
+            opts.foreground = true;
+        } else if (arg == "--no-input") {
+            opts.no_input = true;
+        } else if (arg == "--config") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --config requires a path\n";
+                return false;
+            }
+            opts.config_path = argv[++i];
+            opts.has_custom_config = true;
+        } else if (arg == "--socket") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: --socket requires a path\n";
+                return false;
+            }
+            opts.socket_path = argv[++i];
+        } else if (arg == "--version") {
+            std::cout << "typewriterd " << TYPEWRITERD_VERSION << '\n';
+            std::exit(0);
+        } else if (arg == "--help" || arg == "-h") {
+            print_help();
+            std::exit(0);
+        } else {
+            std::cerr << "Unknown option: " << arg << '\n';
+            print_help();
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace
 
 int main(int argc, char* argv[]) {
     @autoreleasepool {
-        for (int i = 1; i < argc; ++i) {
-            const std::string_view arg(argv[i]);
-            if (arg == "--check-permissions") {
-                print_permissions();
-                return 0;
-            }
-            if (arg == "--self-test-audio") {
-                return run_self_test_audio();
-            }
-            if (arg == "--version") {
-                std::cout << "typewriterd " << TYPEWRITERD_VERSION << '\n';
-                return 0;
-            }
-            if (arg == "--help" || arg == "-h") {
-                print_help();
-                return 0;
-            }
+        DaemonOptions opts;
+        if (!parse_args(argc, argv, opts)) {
+            return 2;
+        }
+        if (opts.check_permissions) {
+            print_permissions();
+            return 0;
+        }
+        if (opts.self_test_audio) {
+            return run_self_test_audio();
         }
 
-        print_help();
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+
+        DaemonRuntime runtime(opts);
+        std::string err;
+        if (!runtime.start(err)) {
+            std::cerr << "typewriterd failed to start: " << err << '\n';
+            return 1;
+        }
+
+        std::signal(SIGINT, SIG_IGN);
+        std::signal(SIGTERM, SIG_IGN);
+
+        DaemonRuntime* runtime_ptr = &runtime;
+        dispatch_source_t sigint_src = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_SIGNAL, SIGINT, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(sigint_src, ^{
+            runtime_ptr->request_shutdown();
+        });
+        dispatch_resume(sigint_src);
+
+        dispatch_source_t sigterm_src = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(sigterm_src, ^{
+            runtime_ptr->request_shutdown();
+        });
+        dispatch_resume(sigterm_src);
+
+        [NSApp run];
+
+        dispatch_source_cancel(sigint_src);
+        dispatch_source_cancel(sigterm_src);
+        runtime.shutdown();
         return 0;
     }
 }
