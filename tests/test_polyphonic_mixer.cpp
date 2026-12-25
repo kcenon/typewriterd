@@ -44,6 +44,8 @@ TEST_CASE("PolyphonicMixer voice stealing and bounded soft limiting") {
         mixer.render(left.data(), right.data(), 256);
     }
     REQUIRE(mixer.silent_frames() > 1000);
+    mixer.reset_silent_frames();
+    REQUIRE(mixer.silent_frames() == 0);
 }
 
 TEST_CASE("PolyphonicMixer concurrent render and epoch bank swap") {

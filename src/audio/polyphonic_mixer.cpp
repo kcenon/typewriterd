@@ -229,6 +229,10 @@ double PolyphonicMixer::output_sample_rate() const noexcept {
     return output_sample_rate_.load(std::memory_order_relaxed);
 }
 
+void PolyphonicMixer::reset_silent_frames() noexcept {
+    silent_frames_.store(0, std::memory_order_relaxed);
+}
+
 uint64_t PolyphonicMixer::silent_frames() const noexcept {
     return silent_frames_.load(std::memory_order_relaxed);
 }

@@ -48,6 +48,8 @@ for _ in $(seq 1 50); do
     fi
     sleep 0.1
 done
+pkill -f '/Applications/TypewriterDaemon.app/Contents/MacOS/typewriterd' 2>/dev/null || true
+sleep 0.2
 launchctl bootstrap "gui/$UID_NUM" "$PLIST_PATH"
 
 echo "Installed TypewriterDaemon.app -> $INSTALL_APP_PATH"

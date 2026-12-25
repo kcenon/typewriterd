@@ -95,7 +95,7 @@ This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklesp
   "stereo_pan_strength": 0.5,
   "margin_bell_mode": "off",
   "margin_bell_column": 72,
-  "idle_timeout_ms": 5000,
+  "idle_timeout_ms": 15000,
   "preferred_buffer_frames": 128
 }
 ```

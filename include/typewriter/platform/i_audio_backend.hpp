@@ -11,6 +11,7 @@ struct AudioRenderHooks {
     void* context = nullptr;
     void (*render)(void* context, float* out_l, float* out_r, uint32_t frames) noexcept = nullptr;
     uint64_t (*silent_frames)(void* context) noexcept = nullptr;
+    void (*reset_silent_frames)(void* context) noexcept = nullptr;
     void (*on_sample_rate)(void* context, double sample_rate) noexcept = nullptr;
 };
 

@@ -21,19 +21,71 @@
 
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
+#include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <sys/file.h>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 
 constexpr uint32_t kSyntheticBellId = 0xFFFFFFFFu;
+
+class InstanceLock {
+public:
+    enum class Status { Acquired, AlreadyLocked, Error };
+
+    ~InstanceLock() {
+        release();
+    }
+
+    Status acquire(const std::filesystem::path& lock_path, std::string& err) {
+        std::error_code ec;
+        if (!lock_path.parent_path().empty()) {
+            std::filesystem::create_directories(lock_path.parent_path(), ec);
+            if (ec) {
+                err = "failed creating lock directory: " + ec.message();
+                return Status::Error;
+            }
+        }
+        fd_ = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        if (fd_ < 0) {
+            err = std::string("failed opening lock file: ") + std::strerror(errno);
+            return Status::Error;
+        }
+        if (::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+            const int saved = errno;
+            ::close(fd_);
+            fd_ = -1;
+            if (saved == EWOULDBLOCK || saved == EAGAIN) {
+                return Status::AlreadyLocked;
+            }
+            err = std::string("flock failed: ") + std::strerror(saved);
+            return Status::Error;
+        }
+        return Status::Acquired;
+    }
+
+    void release() noexcept {
+        if (fd_ >= 0) {
+            (void)::flock(fd_, LOCK_UN);
+            ::close(fd_);
+            fd_ = -1;
+        }
+    }
+
+private:
+    int fd_ = -1;
+};
 
 struct DebugEventRecord {
     typewriter::KeyCategory category;
@@ -125,7 +177,7 @@ int run_self_test_audio() {
     typewriter::Config cfg;
     typewriter::clamp_config(cfg);
     cfg.volume = 0.70f;
-    cfg.idle_timeout_ms = 1000;
+    cfg.idle_timeout_ms = 600;
     cfg.margin_bell_mode = typewriter::MarginBellMode::Off;
 
     std::string bank_err;
@@ -145,6 +197,9 @@ int run_self_test_audio() {
     hooks.silent_frames = [](void* ctx) noexcept -> uint64_t {
         return static_cast<typewriter::PolyphonicMixer*>(ctx)->silent_frames();
     };
+    hooks.reset_silent_frames = [](void* ctx) noexcept {
+        static_cast<typewriter::PolyphonicMixer*>(ctx)->reset_silent_frames();
+    };
     hooks.on_sample_rate = [](void* ctx, double sr) noexcept {
         static_cast<typewriter::PolyphonicMixer*>(ctx)->set_output_sample_rate(sr);
     };
@@ -162,52 +217,62 @@ int run_self_test_audio() {
               << " buffer_frames=" << dev.buffer_frames << '\n';
 
     uint64_t ts = 1'000'000'000ULL;
-    for (int i = 0; i < 30; ++i) {
-        const auto cat = (i == 29) ? typewriter::KeyCategory::Return
-                         : (i % 6 == 5) ? typewriter::KeyCategory::Space
-                         : typewriter::KeyCategory::NormalKey;
-        const typewriter::KeyEvent ev{
-            static_cast<uint32_t>(i),
-            cat,
-            typewriter::KeyAction::Down,
-            typewriter::InputSource::Synthetic,
-            ts,
-            static_cast<float>((i % 9) - 4) * 0.08f};
-        std::array<typewriter::SoundTrigger, 4> trigs{};
-        const size_t n = router.route(ev, *bank_ptr, trigs.data(), trigs.size());
-        for (size_t k = 0; k < n; ++k) {
-            (void)mixer.enqueue(trigs[k]);
+    auto run_cycle = [&](int cycle_num) -> bool {
+        const uint64_t epoch_before = mixer.render_epoch();
+        for (int i = 0; i < 10; ++i) {
+            const auto cat = (i == 9) ? typewriter::KeyCategory::Return
+                             : (i % 5 == 4) ? typewriter::KeyCategory::Space
+                             : typewriter::KeyCategory::NormalKey;
+            const typewriter::KeyEvent ev{
+                static_cast<uint32_t>(cycle_num * 100 + i),
+                cat,
+                typewriter::KeyAction::Down,
+                typewriter::InputSource::Synthetic,
+                ts,
+                static_cast<float>((i % 9) - 4) * 0.08f};
+            std::array<typewriter::SoundTrigger, 4> trigs{};
+            const size_t n = router.route(ev, *bank_ptr, trigs.data(), trigs.size());
+            for (size_t k = 0; k < n; ++k) {
+                (void)mixer.enqueue(trigs[k]);
+            }
+            audio.request_wake();
+            ts += 35'000'000ULL;
+            std::this_thread::sleep_for(std::chrono::milliseconds(35));
         }
-        audio.request_wake();
-        ts += 33'000'000ULL;
-        std::this_thread::sleep_for(std::chrono::milliseconds(33));
-    }
 
-    bool woke_up = false;
-    for (int i = 0; i < 10; ++i) {
-        if (audio.is_running()) {
-            woke_up = true;
-            break;
+        bool woke = false;
+        for (int i = 0; i < 15; ++i) {
+            if (audio.is_running() && mixer.render_epoch() > epoch_before + 5) {
+                woke = true;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-    std::cout << "audio_woke=" << (woke_up ? "true" : "false") << '\n';
 
-    bool auto_slept = false;
-    for (int i = 0; i < 25; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        if (!audio.is_running()) {
-            auto_slept = true;
-            break;
+        bool auto_slept = false;
+        for (int i = 0; i < 25; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (!audio.is_running()) {
+                auto_slept = true;
+                break;
+            }
         }
-    }
-    std::cout << "auto_idle_stopped=" << (auto_slept ? "true" : "false")
-              << " voices_stolen=" << mixer.voices_stolen()
-              << " dropped=" << mixer.triggers_dropped() << '\n';
+
+        std::cout << "cycle=" << cycle_num
+                  << " woke=" << (woke ? "true" : "false")
+                  << " auto_slept=" << (auto_slept ? "true" : "false")
+                  << " epoch_delta=" << (mixer.render_epoch() - epoch_before)
+                  << " voices_stolen=" << mixer.voices_stolen()
+                  << " dropped=" << mixer.triggers_dropped() << '\n';
+        return woke && auto_slept;
+    };
+
+    const bool c1 = run_cycle(1);
+    const bool c2 = run_cycle(2);
 
     audio.shutdown();
-    if (!woke_up || !auto_slept) {
-        std::cerr << "Audio self-test did not wake or auto-idle as expected\n";
+    if (!c1 || !c2 || mixer.voices_stolen() != 0 || mixer.triggers_dropped() != 0) {
+        std::cerr << "Audio self-test failed re-wake or auto-idle verification\n";
         return 1;
     }
     return 0;
@@ -284,6 +349,9 @@ public:
         };
         hooks.silent_frames = [](void* ctx) noexcept -> uint64_t {
             return static_cast<typewriter::PolyphonicMixer*>(ctx)->silent_frames();
+        };
+        hooks.reset_silent_frames = [](void* ctx) noexcept {
+            static_cast<typewriter::PolyphonicMixer*>(ctx)->reset_silent_frames();
         };
         hooks.on_sample_rate = [](void* ctx, double sr) noexcept {
             static_cast<typewriter::PolyphonicMixer*>(ctx)->set_output_sample_rate(sr);
@@ -779,6 +847,21 @@ int main(int argc, char* argv[]) {
         }
         if (opts.self_test_audio) {
             return run_self_test_audio();
+        }
+
+        InstanceLock instance_lock;
+        if (!opts.no_input) {
+            std::string lock_err;
+            const auto lock_path = std::filesystem::path(opts.socket_path.string() + ".lock");
+            const auto lock_status = instance_lock.acquire(lock_path, lock_err);
+            if (lock_status == InstanceLock::Status::AlreadyLocked) {
+                std::cerr << "typewriterd is already running\n";
+                return 0;
+            }
+            if (lock_status == InstanceLock::Status::Error) {
+                std::cerr << "typewriterd lock error: " << lock_err << '\n';
+                return 1;
+            }
         }
 
         [NSApplication sharedApplication];

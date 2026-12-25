@@ -38,6 +38,7 @@ public:
     void set_output_sample_rate(double sample_rate) noexcept;
     [[nodiscard]] double output_sample_rate() const noexcept;
 
+    void reset_silent_frames() noexcept;
     [[nodiscard]] uint64_t silent_frames() const noexcept;
     [[nodiscard]] uint64_t voices_stolen() const noexcept;
     [[nodiscard]] uint64_t triggers_dropped() const noexcept;

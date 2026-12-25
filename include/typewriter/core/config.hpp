@@ -21,7 +21,7 @@ struct Config {
     float stereo_pan_strength = 0.50f;
     MarginBellMode margin_bell_mode = MarginBellMode::Off;
     uint32_t margin_bell_column = 72;
-    uint32_t idle_timeout_ms = 5000;
+    uint32_t idle_timeout_ms = 15000;
     uint32_t preferred_buffer_frames = 128;
 };
 

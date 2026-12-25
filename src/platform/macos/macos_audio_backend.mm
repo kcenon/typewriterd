@@ -10,9 +10,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <fcntl.h>
+#include <iostream>
 #include <mutex>
 #include <poll.h>
 #include <thread>
@@ -170,9 +172,10 @@ struct MacOSAudioBackend::Impl {
     std::atomic<bool> reconfig_requested{false};
     std::atomic<bool> stop_thread{false};
 
-    std::atomic<uint32_t> idle_timeout_ms{5000};
+    std::atomic<uint32_t> idle_timeout_ms{15000};
     std::atomic<uint32_t> preferred_buffer_frames{128};
     std::atomic<double> active_sample_rate{48000.0};
+    std::chrono::steady_clock::time_point last_wake_time_{};
 
     mutable std::mutex info_mutex;
     AudioDeviceInfo device_info{};
@@ -421,11 +424,17 @@ struct MacOSAudioBackend::Impl {
         if (!unit || running.load(std::memory_order_relaxed)) {
             return;
         }
+        if (hooks.reset_silent_frames) {
+            hooks.reset_silent_frames(hooks.context);
+        }
         const OSStatus st = AudioOutputUnitStart(unit.get());
         if (st == noErr) {
+            last_wake_time_ = std::chrono::steady_clock::now();
             running.store(true, std::memory_order_release);
             std::lock_guard<std::mutex> lock(info_mutex);
             device_info.active = true;
+        } else {
+            std::cerr << "AudioOutputUnitStart failed with status " << st << '\n';
         }
     }
 
@@ -461,15 +470,20 @@ struct MacOSAudioBackend::Impl {
                 stop_unit();
             }
 
+            bool woke_this_pass = false;
             if (wake_requested.exchange(false, std::memory_order_acq_rel)) {
+                last_wake_time_ = std::chrono::steady_clock::now();
+                woke_this_pass = true;
                 if (!running.load(std::memory_order_relaxed)) {
                     start_unit();
                 }
             }
 
-            if (running.load(std::memory_order_relaxed)) {
+            if (!woke_this_pass && running.load(std::memory_order_relaxed)) {
                 const uint32_t idle_ms = idle_timeout_ms.load(std::memory_order_relaxed);
-                if (idle_ms > 0 && hooks.silent_frames) {
+                const auto elapsed = std::chrono::steady_clock::now() - last_wake_time_;
+                if (idle_ms > 0 && hooks.silent_frames &&
+                    elapsed >= std::chrono::milliseconds(idle_ms)) {
                     const double sr = active_sample_rate.load(std::memory_order_relaxed);
                     const uint64_t threshold_frames = static_cast<uint64_t>(
                         (sr * static_cast<double>(idle_ms)) / 1000.0);
