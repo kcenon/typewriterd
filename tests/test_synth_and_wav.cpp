@@ -63,6 +63,7 @@ TEST_CASE("All built-in DSP synths and registry aliases cover all slots cleanly"
     for (const auto& desc : packs) {
         REQUIRE(!desc.id.empty());
         REQUIRE(!desc.display_name.empty());
+        REQUIRE(!desc.category.empty());
         auto bank = typewriter::synthesize_builtin_pack_by_name(desc.id, 48000.0);
         REQUIRE(bank != nullptr);
         for (uint16_t s = 0; s < typewriter::kTotalSoundSlots; ++s) {

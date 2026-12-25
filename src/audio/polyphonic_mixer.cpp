@@ -140,11 +140,14 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     const float effective_target_g =
         (target_g > 0.0f) ? std::min(target_g * boost_g, 1.45f) : 0.0f;
     const float target_pres = presence_boost_.load(std::memory_order_relaxed);
+    const float target_tilt = tone_tilt_.load(std::memory_order_relaxed);
     const float res = std::clamp(room_resonance_.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const bool use_reflection = (res > 0.001f);
     const bool use_hpf = low_cut_enabled_.load(std::memory_order_relaxed);
     constexpr double kHpfCutoffHz = 140.0;
     const float hpf_a = static_cast<float>(out_sr / (out_sr + 2.0 * std::numbers::pi * kHpfCutoffHz));
+    constexpr double kTiltCutoffHz = 1400.0;
+    const float tilt_a = static_cast<float>(std::exp(-2.0 * std::numbers::pi * kTiltCutoffHz / out_sr));
     constexpr double kPresCutoffHz = 2800.0;
     const float pres_a = static_cast<float>(out_sr / (out_sr + 2.0 * std::numbers::pi * kPresCutoffHz));
     constexpr size_t kMask = kReflDelaySize - 1;
@@ -156,6 +159,7 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
     for (uint32_t f = 0; f < frames; ++f) {
         current_gain_ += kGainSmoothAlpha * (effective_target_g - current_gain_);
         current_presence_ += kGainSmoothAlpha * (target_pres - current_presence_);
+        current_tilt_ += kGainSmoothAlpha * (target_tilt - current_tilt_);
 
         float mix_l = residual_l_;
         float mix_r = residual_r_;
@@ -233,6 +237,22 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
             shaped_r = hpf_prev_out_r_;
         }
 
+        if (std::abs(current_tilt_) > 0.001f || std::abs(target_tilt) > 0.001f) {
+            tilt_lp_l_ = (1.0f - tilt_a) * shaped_l + tilt_a * tilt_lp_l_;
+            tilt_lp_r_ = (1.0f - tilt_a) * shaped_r + tilt_a * tilt_lp_r_;
+            if (std::abs(tilt_lp_l_) < 1e-8f) tilt_lp_l_ = 0.0f;
+            if (std::abs(tilt_lp_r_) < 1e-8f) tilt_lp_r_ = 0.0f;
+            const float hp_l = shaped_l - tilt_lp_l_;
+            const float hp_r = shaped_r - tilt_lp_r_;
+            const float low_g = 1.0f - 0.45f * current_tilt_;
+            const float high_g = 1.0f + 0.65f * current_tilt_;
+            shaped_l = tilt_lp_l_ * low_g + hp_l * high_g;
+            shaped_r = tilt_lp_r_ * low_g + hp_r * high_g;
+        } else {
+            tilt_lp_l_ = 0.0f;
+            tilt_lp_r_ = 0.0f;
+        }
+
         if (current_presence_ > 0.001f || target_pres > 0.001f) {
             const float hi_l = pres_a * (pres_prev_out_l_ + shaped_l - pres_prev_in_l_);
             const float hi_r = pres_a * (pres_prev_out_r_ + shaped_r - pres_prev_in_r_);
@@ -265,6 +285,8 @@ void PolyphonicMixer::render(float* out_l, float* out_r, uint32_t frames) noexce
         hpf_prev_out_l_ = 0.0f;
         hpf_prev_in_r_ = 0.0f;
         hpf_prev_out_r_ = 0.0f;
+        tilt_lp_l_ = 0.0f;
+        tilt_lp_r_ = 0.0f;
         pres_prev_in_l_ = 0.0f;
         pres_prev_out_l_ = 0.0f;
         pres_prev_in_r_ = 0.0f;
@@ -316,6 +338,14 @@ void PolyphonicMixer::set_low_cut_enabled(bool enabled) noexcept {
 
 bool PolyphonicMixer::low_cut_enabled() const noexcept {
     return low_cut_enabled_.load(std::memory_order_relaxed);
+}
+
+void PolyphonicMixer::set_tone_tilt(float tilt) noexcept {
+    tone_tilt_.store(std::clamp(tilt, -1.0f, 1.0f), std::memory_order_relaxed);
+}
+
+float PolyphonicMixer::tone_tilt() const noexcept {
+    return tone_tilt_.load(std::memory_order_relaxed);
 }
 
 void PolyphonicMixer::set_media_boost_gain(float gain_mult) noexcept {

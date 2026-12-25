@@ -66,3 +66,50 @@ TEST_CASE("PackImporter converts Mechvibes single-sprite and Bucklespring direct
 
     std::filesystem::remove_all(root, ec);
 }
+
+TEST_CASE("PackImporter converts Mechvibes v2 sprite packs with down and up timings") {
+    const std::filesystem::path root =
+        std::filesystem::path(TYPEWRITERD_TEST_BUILD_DIR) / "test_importer_v2_tmp";
+    const std::filesystem::path mv2_src = root / "mv2_src";
+    const std::filesystem::path dst_packs = root / "packs";
+
+    std::error_code ec;
+    std::filesystem::remove_all(root, ec);
+    std::filesystem::create_directories(mv2_src, ec);
+    std::filesystem::create_directories(dst_packs, ec);
+
+    constexpr size_t kSpriteFrames = 48000;
+    std::vector<float> sprite(kSpriteFrames * 2, 0.0f);
+    for (size_t i = 0; i < kSpriteFrames; ++i) {
+        const float v = 0.55f * std::sin(static_cast<float>(i) * 0.18f);
+        sprite[i * 2] = v;
+        sprite[i * 2 + 1] = v;
+    }
+    REQUIRE(typewriter::write_wav_file(mv2_src / "sound.wav", sprite.data(), kSpriteFrames, 48000.0));
+    {
+        std::ofstream cfg(mv2_src / "config.json", std::ios::trunc);
+        cfg << R"({"config_version":"2","name":"MV2 Test","audio_file":"sound.wav","definitions":{)"
+            << R"("KeyA":{"timing":[[0,60],[80,120]]},)"
+            << R"("Space":{"timing":[[140,220],[240,280]]},)"
+            << R"("Enter":{"timing":[[300,380]]},)"
+            << R"("ShiftLeft":{"timing":[[400,450],[470,510]]}}})";
+    }
+
+    typewriter::ImportedPackSummary sum{};
+    std::string err;
+    REQUIRE(typewriter::import_external_pack(mv2_src, dst_packs, "mv2_imported", nullptr, sum, err));
+    REQUIRE(sum.pack_name == "mv2_imported");
+    REQUIRE(sum.format == "mechvibes-v2");
+    REQUIRE(sum.samples_written == 7);
+
+    auto loaded = typewriter::load_sound_pack(dst_packs / "mv2_imported", 48000.0, nullptr, err);
+    REQUIRE(loaded != nullptr);
+    REQUIRE(loaded->raw_variant_count(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey)) == 1);
+    REQUIRE(loaded->raw_variant_count(static_cast<uint16_t>(typewriter::KeyCategory::Space)) == 1);
+    REQUIRE(loaded->raw_variant_count(static_cast<uint16_t>(typewriter::KeyCategory::Return)) == 1);
+    REQUIRE(loaded->raw_variant_count(static_cast<uint16_t>(typewriter::KeyCategory::ModifierShift)) == 1);
+    REQUIRE(loaded->raw_variant_count(typewriter::kSlotKeyUp) == 2);
+    REQUIRE(loaded->raw_variant_count(typewriter::kSlotModifierUp) == 1);
+
+    std::filesystem::remove_all(root, ec);
+}

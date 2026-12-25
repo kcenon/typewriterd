@@ -3,6 +3,7 @@
 #include "typewriter/core/config.hpp"
 #include "typewriter/core/session_stats.hpp"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,6 +26,10 @@ struct PreferencesSnapshot {
 struct PreferencesCallbacks {
     std::function<void(const Config& next_cfg, bool save_to_disk)> apply_config;
     std::function<void()> open_packs_folder;
+    std::function<void()> preview_pack;
+    std::function<bool(const std::filesystem::path& src_dir,
+                       std::string& out_pack,
+                       std::string& err)> import_pack_dir;
     std::function<void()> check_updates;
     std::function<void()> reload_config;
     std::function<SessionStatsSnapshot()> get_stats;

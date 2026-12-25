@@ -42,6 +42,9 @@ public:
     void set_low_cut_enabled(bool enabled) noexcept;
     [[nodiscard]] bool low_cut_enabled() const noexcept;
 
+    void set_tone_tilt(float tilt) noexcept;
+    [[nodiscard]] float tone_tilt() const noexcept;
+
     void set_media_boost_gain(float gain_mult) noexcept;
     [[nodiscard]] float media_boost_gain() const noexcept;
 
@@ -87,10 +90,12 @@ private:
     std::atomic<float> media_boost_gain_{1.0f};
     std::atomic<float> presence_boost_{0.0f};
     std::atomic<float> room_resonance_{0.0f};
+    std::atomic<float> tone_tilt_{0.0f};
     std::atomic<bool> low_cut_enabled_{false};
     std::atomic<double> output_sample_rate_{kCanonicalSampleRate};
     float current_gain_ = 0.80f;
     float current_presence_ = 0.0f;
+    float current_tilt_ = 0.0f;
     float residual_l_ = 0.0f;
     float residual_r_ = 0.0f;
     float refl_lp_l_ = 0.0f;
@@ -99,6 +104,8 @@ private:
     float hpf_prev_out_l_ = 0.0f;
     float hpf_prev_in_r_ = 0.0f;
     float hpf_prev_out_r_ = 0.0f;
+    float tilt_lp_l_ = 0.0f;
+    float tilt_lp_r_ = 0.0f;
     float pres_prev_in_l_ = 0.0f;
     float pres_prev_out_l_ = 0.0f;
     float pres_prev_in_r_ = 0.0f;

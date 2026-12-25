@@ -75,6 +75,8 @@ NSString* display_title_for_pack(const std::string& pack) {
 @property(nonatomic, assign) typewriter::Config currentCfg;
 @property(nonatomic, copy) void (^onApply)(const typewriter::Config&, bool);
 @property(nonatomic, copy) void (^onOpenPacks)(void);
+@property(nonatomic, copy) void (^onPreviewPack)(void);
+@property(nonatomic, copy) bool (^onImportPack)(const std::string&, std::string&, std::string&);
 @property(nonatomic, copy) void (^onCheckUpdates)(void);
 @property(nonatomic, copy) void (^onReload)(void);
 @property(nonatomic, copy) typewriter::SessionStatsSnapshot (^onGetStats)(void);
@@ -84,6 +86,10 @@ NSString* display_title_for_pack(const std::string& pack) {
 @property(nonatomic, strong) NSPopUpButton* packPopup;
 @property(nonatomic, strong) NSSlider* volumeSlider;
 @property(nonatomic, strong) NSTextField* volumeValLabel;
+@property(nonatomic, strong) NSSlider* pitchSlider;
+@property(nonatomic, strong) NSTextField* pitchLabel;
+@property(nonatomic, strong) NSSlider* toneSlider;
+@property(nonatomic, strong) NSTextField* toneLabel;
 @property(nonatomic, strong) NSButton* keyUpCheck;
 @property(nonatomic, strong) NSSlider* keyUpGainSlider;
 @property(nonatomic, strong) NSTextField* keyUpGainLabel;
@@ -213,6 +219,9 @@ NSString* display_title_for_pack(const std::string& pack) {
         cfg.pack_name = std::string(p.UTF8String);
     }
     cfg.volume = static_cast<float>(self.volumeSlider.doubleValue / 100.0);
+    cfg.pitch_semitones =
+        static_cast<float>(std::lround(self.pitchSlider.doubleValue * 2.0)) * 0.5f;
+    cfg.tone_tilt = static_cast<float>(self.toneSlider.doubleValue / 100.0);
     cfg.key_up_enabled = (self.keyUpCheck.state == NSControlStateValueOn);
     cfg.key_up_gain = static_cast<float>(self.keyUpGainSlider.doubleValue / 100.0);
     cfg.auto_repeat_enabled = (self.repeatCheck.state == NSControlStateValueOn);
@@ -256,6 +265,17 @@ NSString* display_title_for_pack(const std::string& pack) {
 - (void)updateValueLabels {
     self.volumeValLabel.stringValue =
         [NSString stringWithFormat:@"%d%%", static_cast<int>(std::lround(self.volumeSlider.doubleValue))];
+    const double st = std::lround(self.pitchSlider.doubleValue * 2.0) * 0.5;
+    self.pitchLabel.stringValue =
+        (std::abs(st) < 0.05) ? @"+0.0 st" : [NSString stringWithFormat:@"%+.1f st", st];
+    const int tonePct = static_cast<int>(std::lround(self.toneSlider.doubleValue));
+    if (std::abs(tonePct) <= 2) {
+        self.toneLabel.stringValue = @"Neutral";
+    } else if (tonePct < 0) {
+        self.toneLabel.stringValue = [NSString stringWithFormat:@"Warm %d%%", tonePct];
+    } else {
+        self.toneLabel.stringValue = [NSString stringWithFormat:@"Bright +%d%%", tonePct];
+    }
     self.keyUpGainLabel.stringValue =
         [NSString stringWithFormat:@"%d%%", static_cast<int>(std::lround(self.keyUpGainSlider.doubleValue))];
     self.repeatHzLabel.stringValue =
@@ -423,6 +443,64 @@ NSString* display_title_for_pack(const std::string& pack) {
     }
 }
 
+- (void)handlePreviewPack:(id)sender {
+    (void)sender;
+    [self syncFromUI:false];
+    if (self.onPreviewPack) {
+        self.onPreviewPack();
+    }
+}
+
+- (void)handleImportPack:(id)sender {
+    (void)sender;
+    NSOpenPanel* panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.allowsMultipleSelection = NO;
+    panel.title = typewriter::macos::l10n("prefs.import_title");
+    panel.prompt = typewriter::macos::l10n("prefs.import_ok");
+    panel.message = typewriter::macos::l10n("prefs.import_prompt");
+    if ([panel runModal] != NSModalResponseOK || !panel.URL) {
+        return;
+    }
+
+    const std::string src_dir(panel.URL.path.UTF8String);
+    std::string out_pack;
+    std::string err;
+    if (!self.onImportPack || !self.onImportPack(src_dir, out_pack, err)) {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = typewriter::macos::l10n("prefs.import_failed");
+        alert.informativeText = [NSString stringWithUTF8String:err.c_str()];
+        [alert runModal];
+        return;
+    }
+
+    NSString* packNs = [NSString stringWithUTF8String:out_pack.c_str()];
+    NSInteger foundIdx = -1;
+    for (NSInteger i = 0; i < self.packPopup.numberOfItems; ++i) {
+        NSString* rep = [self.packPopup itemAtIndex:i].representedObject;
+        if ([rep isEqualToString:packNs]) {
+            foundIdx = i;
+            break;
+        }
+    }
+    if (foundIdx < 0) {
+        [self.packPopup addItemWithTitle:packNs];
+        self.packPopup.lastItem.representedObject = packNs;
+        foundIdx = self.packPopup.numberOfItems - 1;
+        [self.ruleActionPopup addItemWithTitle:packNs];
+        self.ruleActionPopup.lastItem.representedObject = packNs;
+    }
+    [self.packPopup selectItemAtIndex:foundIdx];
+    [self syncFromUI:true];
+
+    NSAlert* okAlert = [[NSAlert alloc] init];
+    okAlert.messageText = typewriter::macos::l10n("prefs.import_ok");
+    okAlert.informativeText = packNs;
+    [okAlert runModal];
+}
+
 - (void)handleCheckUpdates:(id)sender {
     (void)sender;
     if (self.onCheckUpdates) {
@@ -475,6 +553,20 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
                 callbacks.open_packs_folder();
             }
         };
+        impl->controller.onPreviewPack = ^{
+            if (callbacks.preview_pack) {
+                callbacks.preview_pack();
+            }
+        };
+        impl->controller.onImportPack =
+            ^bool(const std::string& src_dir, std::string& out_pack, std::string& err) {
+                if (!callbacks.import_pack_dir) {
+                    err = "pack import callback unavailable";
+                    return false;
+                }
+                return callbacks.import_pack_dir(
+                    std::filesystem::path(src_dir), out_pack, err);
+            };
         impl->controller.onCheckUpdates = ^{
             if (callbacks.check_updates) {
                 callbacks.check_updates();
@@ -494,8 +586,8 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
             }
         };
 
-        const CGFloat winW = 580.0;
-        const CGFloat winH = 624.0;
+        const CGFloat winW = 640.0;
+        const CGFloat winH = 688.0;
         NSWindow* win = [[NSWindow alloc]
             initWithContentRect:NSMakeRect(0, 0, winW, winH)
                       styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable)
@@ -529,10 +621,10 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
                                            maxValue:maxV
                                              target:ctrl
                                              action:@selector(handleControlChanged:)];
-            s.frame = NSMakeRect(216, y, 232, 22);
+            s.frame = NSMakeRect(216, y, 246, 22);
             s.continuous = YES;
             [parent addSubview:s];
-            NSTextField* val = make_label(parent, @"", NSMakeRect(456, y + 2, 66, 20), NSTextAlignmentLeft);
+            NSTextField* val = make_label(parent, @"", NSMakeRect(468, y + 2, 116, 20), NSTextAlignmentLeft);
             *outSlider = s;
             *outVal = val;
         };
@@ -553,9 +645,9 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         NSView* v1 = [[NSView alloc] initWithFrame:tabs.contentRect];
         tab1.view = v1;
 
-        CGFloat y = tabs.contentRect.size.height - 38.0;
+        CGFloat y = tabs.contentRect.size.height - 36.0;
         make_label(v1, l10n("prefs.pack"), NSMakeRect(14, y + 3, 195, 20), NSTextAlignmentRight);
-        NSPopUpButton* packPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(216, y, 290, 26)
+        NSPopUpButton* packPop = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(216, y, 250, 26)
                                                             pullsDown:NO];
         NSInteger selectedIdx = 0;
         for (size_t i = 0; i < packs.size(); ++i) {
@@ -572,12 +664,28 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         [v1 addSubview:packPop];
         ctrl.packPopup = packPop;
 
+        NSButton* previewBtn = [NSButton buttonWithTitle:l10n("prefs.preview")
+                                                  target:ctrl
+                                                  action:@selector(handlePreviewPack:)];
+        previewBtn.frame = NSMakeRect(472, y - 1, 96, 28);
+        [v1 addSubview:previewBtn];
+
         y -= 32.0;
         NSSlider* sPtr = nil;
         NSTextField* lPtr = nil;
         add_slider(v1, l10n("prefs.volume"), y, 0.0, 100.0, snapshot.cfg.volume * 100.0, &sPtr, &lPtr);
         ctrl.volumeSlider = sPtr;
         ctrl.volumeValLabel = lPtr;
+
+        y -= 28.0;
+        add_slider(v1, l10n("prefs.pitch"), y, -6.0, 6.0, snapshot.cfg.pitch_semitones, &sPtr, &lPtr);
+        ctrl.pitchSlider = sPtr;
+        ctrl.pitchLabel = lPtr;
+
+        y -= 28.0;
+        add_slider(v1, l10n("prefs.tone"), y, -100.0, 100.0, snapshot.cfg.tone_tilt * 100.0, &sPtr, &lPtr);
+        ctrl.toneSlider = sPtr;
+        ctrl.toneLabel = lPtr;
 
         y -= 28.0;
         NSButton* keyUpChk = [NSButton checkboxWithTitle:l10n("prefs.keyup")
@@ -657,7 +765,7 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         NSButton* profChk = [NSButton checkboxWithTitle:l10n("prefs.device_profiles")
                                                  target:ctrl
                                                  action:@selector(handleControlChanged:)];
-        profChk.frame = NSMakeRect(216, y, 310, 22);
+        profChk.frame = NSMakeRect(216, y, 365, 22);
         profChk.state = snapshot.cfg.remember_device_profiles ? NSControlStateValueOn : NSControlStateValueOff;
         [v1 addSubview:profChk];
         ctrl.deviceProfilesCheck = profChk;
@@ -934,25 +1042,31 @@ void MacOSPreferencesWindow::show(const PreferencesSnapshot& snapshot,
         NSButton* packsBtn = [NSButton buttonWithTitle:l10n("prefs.open_packs")
                                                 target:ctrl
                                                 action:@selector(handleOpenPacks:)];
-        packsBtn.frame = NSMakeRect(16, 14, 136, 30);
+        packsBtn.frame = NSMakeRect(16, 14, 120, 30);
         [root addSubview:packsBtn];
+
+        NSButton* importBtn = [NSButton buttonWithTitle:l10n("prefs.import_pack")
+                                                 target:ctrl
+                                                 action:@selector(handleImportPack:)];
+        importBtn.frame = NSMakeRect(142, 14, 112, 30);
+        [root addSubview:importBtn];
 
         NSButton* updBtn = [NSButton buttonWithTitle:l10n("prefs.updates")
                                               target:ctrl
                                               action:@selector(handleCheckUpdates:)];
-        updBtn.frame = NSMakeRect(158, 14, 150, 30);
+        updBtn.frame = NSMakeRect(260, 14, 130, 30);
         [root addSubview:updBtn];
 
         NSButton* relBtn = [NSButton buttonWithTitle:l10n("prefs.reload")
                                               target:ctrl
                                               action:@selector(handleReload:)];
-        relBtn.frame = NSMakeRect(316, 14, 124, 30);
+        relBtn.frame = NSMakeRect(396, 14, 112, 30);
         [root addSubview:relBtn];
 
         NSButton* saveBtn = [NSButton buttonWithTitle:l10n("prefs.save")
                                                target:ctrl
                                                action:@selector(handleSaveAndApply:)];
-        saveBtn.frame = NSMakeRect(446, 14, 118, 30);
+        saveBtn.frame = NSMakeRect(514, 14, 110, 30);
         saveBtn.keyEquivalent = @"\r";
         [root addSubview:saveBtn];
 

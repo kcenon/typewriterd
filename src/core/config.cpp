@@ -28,6 +28,8 @@ void clamp_config(Config& cfg) noexcept {
     cfg.stereo_pan_strength = std::clamp(cfg.stereo_pan_strength, 0.0f, 1.0f);
     cfg.velocity_dynamics = std::clamp(cfg.velocity_dynamics, 0.0f, 1.0f);
     cfg.room_resonance = std::clamp(cfg.room_resonance, 0.0f, 1.0f);
+    cfg.pitch_semitones = std::clamp(cfg.pitch_semitones, -6.0f, 6.0f);
+    cfg.tone_tilt = std::clamp(cfg.tone_tilt, -1.0f, 1.0f);
     cfg.media_boost_db = std::clamp(cfg.media_boost_db, 0.0f, 24.0f);
     cfg.margin_bell_column = std::clamp(cfg.margin_bell_column, 1u, 240u);
     cfg.idle_timeout_ms = std::clamp(cfg.idle_timeout_ms, 0u, 300000u);
@@ -59,9 +61,21 @@ void clamp_config(Config& cfg) noexcept {
         } else {
             it->second.volume = std::clamp(it->second.volume, 0.0f, 1.0f);
             it->second.room_resonance = std::clamp(it->second.room_resonance, 0.0f, 1.0f);
+            it->second.pitch_semitones = std::clamp(it->second.pitch_semitones, -6.0f, 6.0f);
+            it->second.tone_tilt = std::clamp(it->second.tone_tilt, -1.0f, 1.0f);
             ++it;
         }
     }
+
+    std::vector<std::string> dedup_favs;
+    dedup_favs.reserve(cfg.favorite_packs.size());
+    for (const auto& fav : cfg.favorite_packs) {
+        if (!fav.empty() &&
+            std::find(dedup_favs.begin(), dedup_favs.end(), fav) == dedup_favs.end()) {
+            dedup_favs.push_back(fav);
+        }
+    }
+    cfg.favorite_packs = std::move(dedup_favs);
 }
 
 bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
@@ -161,6 +175,8 @@ bool load_config_file(const std::filesystem::path& path,
     read_num("stereo_pan_strength", out.stereo_pan_strength);
     read_num("velocity_dynamics", out.velocity_dynamics);
     read_num("room_resonance", out.room_resonance);
+    read_num("pitch_semitones", out.pitch_semitones);
+    read_num("tone_tilt", out.tone_tilt);
     read_bool("low_cut_enabled", out.low_cut_enabled);
     read_bool("media_boost_enabled", out.media_boost_enabled);
     read_num("media_boost_db", out.media_boost_db);
@@ -200,7 +216,24 @@ bool load_config_file(const std::filesystem::path& path,
             if (const auto it = po->find("low_cut_enabled"); it != po->end() && it->second.as_bool()) {
                 prof.low_cut_enabled = *it->second.as_bool();
             }
+            if (const auto it = po->find("pack_name"); it != po->end() && it->second.as_string()) {
+                prof.pack_name = *it->second.as_string();
+            }
+            if (const auto it = po->find("pitch_semitones"); it != po->end() && it->second.as_number()) {
+                prof.pitch_semitones = static_cast<float>(*it->second.as_number());
+            }
+            if (const auto it = po->find("tone_tilt"); it != po->end() && it->second.as_number()) {
+                prof.tone_tilt = static_cast<float>(*it->second.as_number());
+            }
             out.device_profiles[uid] = prof;
+        }
+    }
+
+    if (const auto* favs_val = root.find("favorite_packs"); favs_val && favs_val->as_array()) {
+        for (const auto& item : *favs_val->as_array()) {
+            if (item.as_string() && !item.as_string()->empty()) {
+                out.favorite_packs.push_back(*item.as_string());
+            }
         }
     }
 
@@ -245,6 +278,8 @@ bool save_config_file(const std::filesystem::path& path,
     obj.emplace("stereo_pan_strength", static_cast<double>(normalized.stereo_pan_strength));
     obj.emplace("velocity_dynamics", static_cast<double>(normalized.velocity_dynamics));
     obj.emplace("room_resonance", static_cast<double>(normalized.room_resonance));
+    obj.emplace("pitch_semitones", static_cast<double>(normalized.pitch_semitones));
+    obj.emplace("tone_tilt", static_cast<double>(normalized.tone_tilt));
     obj.emplace("low_cut_enabled", normalized.low_cut_enabled);
     obj.emplace("media_boost_enabled", normalized.media_boost_enabled);
     obj.emplace("media_boost_db", static_cast<double>(normalized.media_boost_db));
@@ -278,9 +313,22 @@ bool save_config_file(const std::filesystem::path& path,
         p_obj.emplace("volume", static_cast<double>(prof.volume));
         p_obj.emplace("room_resonance", static_cast<double>(prof.room_resonance));
         p_obj.emplace("low_cut_enabled", prof.low_cut_enabled);
+        if (!prof.pack_name.empty()) {
+            p_obj.emplace("pack_name", prof.pack_name);
+        }
+        p_obj.emplace("pitch_semitones", static_cast<double>(prof.pitch_semitones));
+        p_obj.emplace("tone_tilt", static_cast<double>(prof.tone_tilt));
         profs_obj.emplace(uid, JsonValue(std::move(p_obj)));
     }
     obj.emplace("device_profiles", JsonValue(std::move(profs_obj)));
+
+    JsonValue::Array favs_arr;
+    for (const auto& fav : normalized.favorite_packs) {
+        if (!fav.empty()) {
+            favs_arr.emplace_back(fav);
+        }
+    }
+    obj.emplace("favorite_packs", JsonValue(std::move(favs_arr)));
 
     std::ofstream out(path, std::ios::trunc);
     if (!out.is_open()) {

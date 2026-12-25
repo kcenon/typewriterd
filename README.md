@@ -14,10 +14,10 @@ Low-latency, privacy-preserving macOS background typewriter sound daemon written
   - Standard typing keys, Space, Return/Numpad Enter, Backspace, Forward Delete, Tab, Escape, Arrow/Navigation keys, F1-F20.
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
-  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, RT-safe stereo `room_resonance`, and toggleable ~140 Hz `low_cut_enabled` desk-rumble HPF).
-- **Per-device audio profiles & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside 15 zero-dependency MIT built-in physical synthesizers (`buckling-dsp`, `typewriter`, `selectric`, `topre`, `topre-pbt`, `holy-panda`, `eg-oreo`, `eg-crystal-purple`, `cherry-brown`, `linear`, `mx-red`, `mx-black-pbt`, `mx-blue`, `alps-white`, `silent-tactile`), outlier-resilient loudness normalization (`normalize_packs`), Mechvibes/Bucklespring `typewriterctl import-pack`, and optional `remember_device_profiles` keyed by CoreAudio HAL device UID.
+  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, non-repeating sample shuffle, global `pitch_semitones` (`-6..+6` st) & 1.4 kHz `tone_tilt` warmth/brightness EQ, RT-safe stereo `room_resonance`, and toggleable ~140 Hz `low_cut_enabled` desk-rumble HPF).
+- **Per-device audio profiles, favorites & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside 15 zero-dependency MIT built-in physical synthesizers organized by switch category (`Buckling & Clicky`, `Typewriter`, `Tactile`, `Linear`, `Topre`) plus `*` `favorite_packs` pinning and cycling, outlier-resilient loudness normalization (`normalize_packs`), Mechvibes v1/v2 & Bucklespring `typewriterctl import-pack` (plus optional `ffmpeg` `.ogg` fallback), and `remember_device_profiles` storing per-device `pack_name`, `pitch_semitones`, `tone_tilt`, `volume`, and `low_cut_enabled` keyed by CoreAudio HAL device UID.
 - **Media-aware auto-boost & CoreAudio coexistence**: Detects active third-party media playback (Apple Music, Spotify, browsers, etc.) via CoreAudio Process Object listeners without extra permissions, automatically applying `media_boost_enabled` (`+12 dB` default via `media_boost_db`) and a ~2.8 kHz click presence boost while music plays and smoothing back down when idle. Never clobbers active audio device buffer sizes, handles HAL stream/buffer/service-restart/hog-mode events, and retries `DefaultOutput` initialization automatically.
-- **3-tab Native Preferences UI, EN/KO Menu Bar & Session Stats**: Includes `AppIcon.icns`, continuous inline volume slider and optional 1-line Session Stats row in `NSMenu`, 3-tab AppKit Preferences window (`Cmd+,`) with a GUI App Rules editor, interactive Hotkey Recorder, `SMAppService` Launch at Login, automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
+- **3-tab Native Preferences UI, EN/KO Menu Bar & 1-click Rules**: Includes `AppIcon.icns`, continuous inline volume slider, categorized `Sound Pack` submenu with Favorites toggle, 1-click **Mute Active App** / **Use Current Pack for Active App** toggles under Smart Auto-Mute, 6-keystroke **Typing Rhythm Preview**, GUI **Import Pack...** folder picker, Pitch/Tone sliders inside the 3-tab AppKit Preferences window (`Cmd+,`), interactive Hotkey Recorder, `SMAppService` Launch at Login, automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes, action types (`down`/`up`/`repeat`), and frontmost application bundle identifiers. Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
 
@@ -116,6 +116,9 @@ typewriterctl packs
 typewriterctl pack buckling
 typewriterctl pack topre
 typewriterctl set low_cut_enabled on
+typewriterctl set pitch_semitones -1.5
+typewriterctl set tone_tilt 0.35
+typewriterctl set favorite_packs buckling,eg-oreo,topre-pbt
 typewriterctl set media_boost_enabled on
 typewriterctl set media_boost_db 12
 typewriterctl set remember_device_profiles on
@@ -125,6 +128,7 @@ typewriterctl set mute_on_builtin_speaker on
 typewriterctl set room_resonance 0.2
 typewriterctl import-pack ~/Downloads/mechvibes-pack --name my-pack
 typewriterctl reload
+typewriterctl test preview
 typewriterctl test return
 typewriterctl test bell
 typewriterctl shutdown
@@ -159,12 +163,15 @@ This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklesp
   "stereo_pan_strength": 0.5,
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
+  "pitch_semitones": 0.0,
+  "tone_tilt": 0.0,
   "low_cut_enabled": false,
   "media_boost_enabled": true,
   "media_boost_db": 12,
   "normalize_packs": true,
   "remember_device_profiles": true,
   "device_profiles": {},
+  "favorite_packs": [],
   "mute_on_builtin_speaker": false,
   "mute_on_mic_active": false,
   "toggle_hotkey_enabled": true,

@@ -35,6 +35,9 @@ TEST_CASE("Config save load and clamping") {
     typewriter::Config defaults;
     REQUIRE(defaults.pack_name == "buckling");
     REQUIRE(std::abs(defaults.key_up_gain - 0.80f) < 1e-6f);
+    REQUIRE(std::abs(defaults.pitch_semitones - 0.0f) < 1e-6f);
+    REQUIRE(std::abs(defaults.tone_tilt - 0.0f) < 1e-6f);
+    REQUIRE(defaults.favorite_packs.empty());
     REQUIRE(defaults.media_boost_enabled == true);
     REQUIRE(std::abs(defaults.media_boost_db - 12.0f) < 1e-6f);
     REQUIRE(defaults.margin_bell_mode == typewriter::MarginBellMode::Off);
@@ -44,6 +47,9 @@ TEST_CASE("Config save load and clamping") {
     cfg.pack_name = "vintage";
     cfg.velocity_dynamics = 2.0f;  // clamps to 1.0
     cfg.room_resonance = -0.5f;    // clamps to 0.0
+    cfg.pitch_semitones = 12.0f;   // clamps to 6.0
+    cfg.tone_tilt = -2.0f;         // clamps to -1.0
+    cfg.favorite_packs = {"buckling", "", "topre-pbt", "buckling", "eg-oreo"};
     cfg.normalize_packs = false;
     cfg.media_boost_enabled = false;
     cfg.media_boost_db = 40.0f;    // clamps to 24.0
@@ -55,7 +61,8 @@ TEST_CASE("Config save load and clamping") {
     cfg.low_cut_enabled = true;
     cfg.remember_device_profiles = false;
     cfg.show_session_stats = false;
-    cfg.device_profiles["BuiltinSpeakerUID"] = typewriter::DeviceAudioProfile{2.0f, -1.0f, true};
+    cfg.device_profiles["BuiltinSpeakerUID"] =
+        typewriter::DeviceAudioProfile{2.0f, -1.0f, true, "silent-tactile", -12.0f, 3.0f};
     cfg.app_rules["us.zoom.xos"] = "mute";
     cfg.app_rules["com.apple.*"] = "topre";
     cfg.app_rules["com.apple.Terminal"] = "buckling";
@@ -72,6 +79,17 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(loaded.pack_name == "vintage");
     REQUIRE(std::abs(loaded.velocity_dynamics - 1.0f) < 1e-6f);
     REQUIRE(std::abs(loaded.room_resonance - 0.0f) < 1e-6f);
+    REQUIRE(std::abs(loaded.pitch_semitones - 6.0f) < 1e-6f);
+    REQUIRE(std::abs(loaded.tone_tilt - (-1.0f)) < 1e-6f);
+    REQUIRE(loaded.favorite_packs.size() == 3u);
+    REQUIRE(loaded.favorite_packs[0] == "buckling");
+    REQUIRE(loaded.favorite_packs[1] == "topre-pbt");
+    REQUIRE(loaded.favorite_packs[2] == "eg-oreo");
+    loaded.pitch_semitones = -15.0f;
+    loaded.tone_tilt = 3.0f;
+    typewriter::clamp_config(loaded);
+    REQUIRE(std::abs(loaded.pitch_semitones - (-6.0f)) < 1e-6f);
+    REQUIRE(std::abs(loaded.tone_tilt - 1.0f) < 1e-6f);
     REQUIRE(loaded.normalize_packs == false);
     REQUIRE(loaded.media_boost_enabled == false);
     REQUIRE(std::abs(loaded.media_boost_db - 24.0f) < 1e-6f);
@@ -90,6 +108,9 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].volume - 1.0f) < 1e-6f);
     REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].room_resonance - 0.0f) < 1e-6f);
     REQUIRE(loaded.device_profiles["BuiltinSpeakerUID"].low_cut_enabled == true);
+    REQUIRE(loaded.device_profiles["BuiltinSpeakerUID"].pack_name == "silent-tactile");
+    REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].pitch_semitones - (-6.0f)) < 1e-6f);
+    REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].tone_tilt - 1.0f) < 1e-6f);
     REQUIRE(loaded.margin_bell_mode == typewriter::MarginBellMode::OnReturn);
     REQUIRE(loaded.margin_bell_column == 240u);
     REQUIRE(loaded.idle_timeout_ms == 2500u);

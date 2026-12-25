@@ -179,3 +179,41 @@ TEST_CASE("PolyphonicMixer media boost and presence shelf amplify cleanly and re
         REQUIRE(br[i] == 0.0f);
     }
 }
+
+TEST_CASE("PolyphonicMixer tone tilt shapes spectral brightness smoothly") {
+    auto measure_tilt = [](float tilt) -> double {
+        auto bank = typewriter::synthesize_builtin_mx_red_bank();
+        typewriter::PolyphonicMixer mixer(std::move(bank), 0.75f);
+        mixer.set_tone_tilt(tilt);
+        REQUIRE(std::abs(mixer.tone_tilt() - tilt) < 1e-6f);
+
+        REQUIRE(mixer.enqueue(typewriter::SoundTrigger{
+            static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0, 1.0f, 1.0f, 0.0f}));
+
+        std::vector<float> l(256, 0.0f), r(256, 0.0f);
+        double energy = 0.0;
+        double diff_energy = 0.0;
+        float prev = 0.0f;
+        for (int b = 0; b < 40; ++b) {
+            mixer.render(l.data(), r.data(), 256);
+            for (size_t i = 0; i < 256; ++i) {
+                REQUIRE(std::isfinite(l[i]));
+                REQUIRE(std::isfinite(r[i]));
+                REQUIRE(std::abs(l[i]) <= 1.0f);
+                REQUIRE(std::abs(r[i]) <= 1.0f);
+                energy += static_cast<double>(l[i]) * l[i];
+                const double d = static_cast<double>(l[i] - prev);
+                diff_energy += d * d;
+                prev = l[i];
+            }
+        }
+        REQUIRE(mixer.silent_frames() > 500);
+        return std::sqrt(diff_energy / std::max(1e-12, energy));
+    };
+
+    const double warm_br = measure_tilt(-0.8f);
+    const double neutral_br = measure_tilt(0.0f);
+    const double bright_br = measure_tilt(0.8f);
+    REQUIRE(warm_br < neutral_br);
+    REQUIRE(neutral_br < bright_br);
+}

@@ -10,7 +10,7 @@ namespace typewriter {
 
 struct ImportedPackSummary {
     std::string pack_name;
-    std::string format;  // "mechvibes-single", "mechvibes-multi", or "bucklespring"
+    std::string format;  // "mechvibes-single", "mechvibes-multi", "mechvibes-v2", or "bucklespring"
     size_t samples_written = 0;
 };
 

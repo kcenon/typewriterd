@@ -139,3 +139,48 @@ TEST_CASE("KeyRouter velocity dynamics stays within bounded range") {
     REQUIRE(out[0].pitch_ratio >= 0.94f);
     REQUIRE(out[0].pitch_ratio <= 1.07f);
 }
+
+TEST_CASE("KeyRouter applies global pitch shift and non-repeating shuffle") {
+    auto bank = typewriter::synthesize_builtin_typewriter_bank();
+    typewriter::Config cfg;
+    cfg.velocity_dynamics = 0.0f;
+    cfg.key_up_enabled = false;
+    cfg.margin_bell_mode = typewriter::MarginBellMode::Off;
+    cfg.pitch_semitones = 6.0f;
+    typewriter::KeyRouter router(cfg);
+
+    std::array<typewriter::SoundTrigger, 4> out{};
+    std::array<bool, 8> seen{};
+    uint16_t prev = 0xFFFFu;
+    bool sequential_only = true;
+    for (int i = 0; i < 100; ++i) {
+        const typewriter::KeyEvent ev{
+            static_cast<uint32_t>(i), typewriter::KeyCategory::NormalKey,
+            typewriter::KeyAction::Down, typewriter::InputSource::CGEventTap,
+            static_cast<uint64_t>(i + 1) * 50'000'000ULL, 0.0f};
+        REQUIRE(router.route(ev, *bank, out.data(), out.size()) == 1);
+        REQUIRE(out[0].pitch_ratio > 1.34f);
+        REQUIRE(out[0].pitch_ratio < 1.49f);
+        REQUIRE(out[0].sample_index < 8u);
+        REQUIRE(out[0].sample_index != prev);
+        if (i > 0 && out[0].sample_index != static_cast<uint16_t>((prev + 1) % 8)) {
+            sequential_only = false;
+        }
+        seen[out[0].sample_index] = true;
+        prev = out[0].sample_index;
+    }
+    REQUIRE(!sequential_only);
+    for (bool s : seen) {
+        REQUIRE(s);
+    }
+
+    cfg.pitch_semitones = -6.0f;
+    router.update_config(cfg);
+    const typewriter::KeyEvent low_ev{
+        200, typewriter::KeyCategory::NormalKey,
+        typewriter::KeyAction::Down, typewriter::InputSource::CGEventTap,
+        6'000'000'000ULL, 0.0f};
+    REQUIRE(router.route(low_ev, *bank, out.data(), out.size()) == 1);
+    REQUIRE(out[0].pitch_ratio > 0.67f);
+    REQUIRE(out[0].pitch_ratio < 0.75f);
+}
