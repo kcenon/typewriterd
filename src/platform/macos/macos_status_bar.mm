@@ -4,6 +4,7 @@
 
 #include "platform/macos/macos_l10n.hpp"
 #include "platform/macos/macos_status_bar.hpp"
+#include "typewriter/audio/typewriter_synth.hpp"
 #include "typewriter/core/hotkey.hpp"
 
 #include <algorithm>
@@ -149,12 +150,15 @@ NSImage* create_menubar_keycap_image(bool dimmed_with_slash) {
 }
 
 NSString* display_title_for_pack(const std::string& pack) {
-    if (pack == "buckling") return @"Buckling Spring (IBM Model M)";
-    if (pack == "buckling-dsp") return @"Buckling Spring (Built-in DSP)";
-    if (pack == "typewriter") return @"Typewriter (Built-in DSP)";
-    if (pack == "topre") return @"Topre Electro-Capacitive (DSP)";
-    if (pack == "linear") return @"Creamy Linear (DSP)";
-    if (pack == "mx-blue") return @"MX Blue Clicky (DSP)";
+    if (pack == "buckling") {
+        return @"Buckling Spring (IBM Model M)";
+    }
+    for (const auto& desc : typewriter::builtin_dsp_packs()) {
+        if (desc.id == pack) {
+            const std::string label(desc.display_name);
+            return [NSString stringWithUTF8String:label.c_str()];
+        }
+    }
     return [NSString stringWithUTF8String:pack.c_str()];
 }
 
@@ -456,8 +460,10 @@ void MacOSStatusBar::Impl::populate_menu(NSMenu* menu) {
                                                        action:nil
                                                 keyEquivalent:@""];
     NSMenu* pack_menu = [[NSMenu alloc] initWithTitle:l10n("menu.pack")];
-    std::vector<std::string> packs = {
-        "buckling", "buckling-dsp", "typewriter", "topre", "linear", "mx-blue"};
+    std::vector<std::string> packs = {"buckling"};
+    for (const auto& desc : typewriter::builtin_dsp_packs()) {
+        packs.emplace_back(desc.id);
+    }
     for (const auto& p : snap.available_packs) {
         if (std::find(packs.begin(), packs.end(), p) == packs.end()) {
             packs.push_back(p);

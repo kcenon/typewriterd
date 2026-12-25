@@ -56,16 +56,14 @@ void write_custom_wav_24bit(const std::filesystem::path& p, uint32_t sr, size_t 
 
 }  // namespace
 
-TEST_CASE("Built-in buckling, typewriter, topre, linear, and mx-blue synths cover all slots") {
-    for (int mode = 0; mode < 5; ++mode) {
-        std::unique_ptr<typewriter::SoundBank> bank;
-        switch (mode) {
-            case 0: bank = typewriter::synthesize_builtin_buckling_bank(48000.0); break;
-            case 1: bank = typewriter::synthesize_builtin_typewriter_bank(48000.0); break;
-            case 2: bank = typewriter::synthesize_builtin_topre_bank(48000.0); break;
-            case 3: bank = typewriter::synthesize_builtin_linear_bank(48000.0); break;
-            default: bank = typewriter::synthesize_builtin_mx_blue_bank(48000.0); break;
-        }
+TEST_CASE("All built-in DSP synths and registry aliases cover all slots cleanly") {
+    const auto& packs = typewriter::builtin_dsp_packs();
+    REQUIRE(packs.size() == 15);
+
+    for (const auto& desc : packs) {
+        REQUIRE(!desc.id.empty());
+        REQUIRE(!desc.display_name.empty());
+        auto bank = typewriter::synthesize_builtin_pack_by_name(desc.id, 48000.0);
         REQUIRE(bank != nullptr);
         for (uint16_t s = 0; s < typewriter::kTotalSoundSlots; ++s) {
             REQUIRE(bank->raw_variant_count(s) >= 1);
@@ -81,6 +79,60 @@ TEST_CASE("Built-in buckling, typewriter, topre, linear, and mx-blue synths cove
             REQUIRE(peak <= 1.0f);
         }
     }
+
+    REQUIRE(typewriter::synthesize_builtin_pack_by_name("typewriter-dsp", 48000.0) != nullptr);
+    REQUIRE(typewriter::synthesize_builtin_pack_by_name("nonexistent-pack", 48000.0) == nullptr);
+
+    auto silent = typewriter::synthesize_builtin_silent_tactile_bank(48000.0);
+    auto alps = typewriter::synthesize_builtin_alps_white_bank(48000.0);
+    const auto* silent_n = silent->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0);
+    const auto* alps_n = alps->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0);
+    REQUIRE(silent_n != nullptr);
+    REQUIRE(alps_n != nullptr);
+    float silent_pk = 0.0f;
+    float alps_pk = 0.0f;
+    for (float v : silent_n->samples) silent_pk = std::max(silent_pk, std::abs(v));
+    for (float v : alps_n->samples) alps_pk = std::max(alps_pk, std::abs(v));
+    REQUIRE(silent_pk < alps_pk);
+
+    auto selectric = typewriter::synthesize_builtin_selectric_bank(48000.0);
+    const auto* sel_n = selectric->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0);
+    const auto* sel_r = selectric->get(static_cast<uint16_t>(typewriter::KeyCategory::Return), 0);
+    REQUIRE(sel_n != nullptr);
+    REQUIRE(sel_r != nullptr);
+    REQUIRE(sel_r->samples.size() > sel_n->samples.size());
+    REQUIRE(static_cast<double>(sel_r->samples.size()) / 48000.0 > 0.12);
+
+    // Spectral brightness metric: sqrt(mean(diff^2) / mean(val^2)) differentiates crisp vs thocky packs.
+    auto brightness_metric = [](const typewriter::SampleBuffer* b) -> double {
+        double e = 0.0;
+        double de = 0.0;
+        for (size_t i = 0; i < b->samples.size(); ++i) {
+            const double v = b->samples[i];
+            e += v * v;
+            if (i > 0) {
+                const double dv = v - b->samples[i - 1];
+                de += dv * dv;
+            }
+        }
+        return std::sqrt(de / std::max(1e-12, e));
+    };
+    auto crystal = typewriter::synthesize_builtin_eg_crystal_purple_bank(48000.0);
+    auto topre_pbt = typewriter::synthesize_builtin_topre_pbt_bank(48000.0);
+    auto black_pbt = typewriter::synthesize_builtin_mx_black_pbt_bank(48000.0);
+    auto oreo = typewriter::synthesize_builtin_eg_oreo_bank(48000.0);
+    const double br_crystal =
+        brightness_metric(crystal->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0));
+    const double br_topre =
+        brightness_metric(topre_pbt->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0));
+    const double br_black =
+        brightness_metric(black_pbt->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0));
+    const double br_oreo =
+        brightness_metric(oreo->get(static_cast<uint16_t>(typewriter::KeyCategory::NormalKey), 0));
+    REQUIRE(br_crystal > br_topre * 1.35);
+    REQUIRE(br_black > br_crystal);
+    REQUIRE(br_black > br_topre * 2.0);
+    REQUIRE(br_black > br_oreo * 2.0);
 }
 
 TEST_CASE("WavLoader peak normalization scales quiet packs cleanly") {

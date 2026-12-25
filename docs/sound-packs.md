@@ -1,6 +1,6 @@
 # Sound Packs & Configuration Reference
 
-`typewriterd` supports recorded acoustic packs (defaulting to authentic IBM Model M buckling spring samples), five zero-dependency built-in physical synthesis presets, automatic peak loudness normalization, Mechvibes/Bucklespring pack importing, and user-created custom packs.
+`typewriterd` supports recorded acoustic packs (defaulting to authentic IBM Model M buckling spring samples), fifteen zero-dependency MIT built-in physical synthesis presets (with clean-room per-mode decay modal synthesis and zero bundled third-party audio samples), automatic peak loudness normalization, Mechvibes/Bucklespring pack importing, and user-created custom packs.
 
 ![Measured Acoustic Waveforms](images/waveforms.png)
 
@@ -11,9 +11,19 @@
 | `buckling` (default) | Recorded IBM Model M WAVs (`zevv/bucklespring`, installed to `~/.config/typewriterd/packs/buckling` or bundled inside release apps) | GPL-2.0 | Real mechanical Model M buckling-spring recordings per key group; falls back transparently to `buckling-dsp` if sample files are absent |
 | `buckling-dsp` | Built-in modal synthesizer (`src/audio/typewriter_synth.cpp`) | MIT | Synthesized double-snap buckling click, steel backplate resonance, and damped release transients |
 | `typewriter` | Built-in vintage typewriter synthesizer | MIT | Crisp lever-hammer attack, platen thump, and metallic margin bell |
+| `selectric` | Built-in IBM Selectric synthesizer | MIT | Electromechanical typeball latch, motorized platen strike, and electric carrier return zip |
 | `topre` | Built-in electro-capacitive synthesizer | MIT | Warm silicone-dome thock and muted plate bottoming |
+| `topre-pbt` | Built-in clean-room modal DSP synthesizer | MIT | Hybrid silenced Topre dome thock paired with characteristic warm PBT upstroke return |
+| `holy-panda` | Built-in long-pole tactile synthesizer | MIT | Rounded pre-actuation tactile leaf bump and deep marbly POM/nylon bottom-out |
+| `eg-oreo` | Built-in clean-room modal DSP synthesizer | MIT | Brief popping tactile snap backed by deep sub-300 Hz bottom-out resonance |
+| `eg-crystal-purple` | Built-in clean-room modal DSP synthesizer | MIT | Bright crystal polycarbonate tactile pre-bump and fast-decaying snappy clack |
+| `cherry-brown` | Built-in light tactile synthesizer | MIT | Subtle light tactile tick with crisp ABS housing rebound |
 | `linear` | Built-in lubricated linear synthesizer | MIT | Smooth creamy POM/PBT bottom-out and quiet top-out bounce |
+| `mx-red` | Built-in clean-room modal DSP synthesizer | MIT | Crisp light linear stroke with bright thin ABS stem and housing mid-ring |
+| `mx-black-pbt` | Built-in clean-room modal DSP synthesizer | MIT | Heavy-spring linear impact with thick PBT upper-mid resonance and tight rebound |
 | `mx-blue` | Built-in click-jacket synthesizer | MIT | Crisp two-stage click leaf snap and tactile reset click |
+| `alps-white` | Built-in Alps SKCM clicky synthesizer | MIT | Bold vintage click-leaf snap and heavy steel-chassis clack |
+| `silent-tactile` | Built-in damped tactile synthesizer | MIT | Silicone-dampened low-harshness office thump with rolled-off highs |
 
 ### Pack Resolution & Peak Normalization
 
@@ -21,7 +31,7 @@ When `pack_name` is loaded (at startup, on `app_rules` match, or via `typewriter
 
 1. Look in `<packs_dir>/<pack_name>/pack.json` (default: `~/.config/typewriterd/packs/<pack_name>/pack.json`).
 2. If not found, check the app bundle's `Contents/Resources/packs/<pack_name>/pack.json`.
-3. If `pack_name` matches a built-in synthesizer (`buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`), instantiate it directly.
+3. If `pack_name` matches any built-in synthesizer in `typewriter::builtin_dsp_packs()` (15 MIT presets listed above), instantiate it directly without reading any external audio files.
 4. If `pack_name` is `"buckling"` and no external WAV directory is found, fall back seamlessly to `"buckling-dsp"`.
 5. When `normalize_packs` is enabled (`true` by default), external pack samples (excluding `margin_bell`) are uniformly normalized using the median key-down peak toward `0.85f` (gain clamped to `0.25x..4.0x`) so isolated loud key-up outliers never attenuate normal typing levels.
 
@@ -135,7 +145,7 @@ Default location: `~/.config/typewriterd/config.json`. External edits reload aut
 | Field | Default | Valid Range | Purpose |
 | --- | --- | --- | --- |
 | `volume` | `0.8` | `0.0 .. 1.0` | Master output gain (`typewriterctl volume <0-100>` scales this) |
-| `pack_name` | `"buckling"` | Non-empty string | Active sound pack (`buckling`, `buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`, or custom dir) |
+| `pack_name` | `"buckling"` | Non-empty string | Active sound pack (`buckling`, any built-in DSP pack listed by `typewriterctl packs`, or custom dir) |
 | `packs_dir` | `"~/.config/typewriterd/packs"` | Directory path | Base directory scanned for custom pack subdirectories |
 | `enabled` | `true` | `true` / `false` | Master enable flag; disabling prevents playback until re-enabled |
 | `key_up_enabled` | `true` | `true` / `false` | Enables key-release acoustic transients (`key_up` / `modifier_up`) |
