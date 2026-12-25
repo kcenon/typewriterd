@@ -1,5 +1,5 @@
 cask "typewriterdaemon" do
-  version "0.2.0"
+  version "0.3.0"
   sha256 :no_check
 
   url "https://github.com/kcenon/typewriterd/releases/download/v#{version}/TypewriterDaemon-#{version}-macos-universal.dmg"

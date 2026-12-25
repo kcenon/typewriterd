@@ -280,7 +280,7 @@ func renderBanner(cfg: RenderConfig, outPath: String) {
         let textW: CGFloat = 820
         var bx = textX
         bx += drawBadge("MACOS AUDIO DAEMON", x: bx, yTop: 72, canvasH: h, accent: Palette.teal, fontSize: 12) + 10
-        bx += drawBadge("v0.2.0", x: bx, yTop: 72, canvasH: h, accent: Palette.amber, fontSize: 12) + 10
+        bx += drawBadge("v0.3.0", x: bx, yTop: 72, canvasH: h, accent: Palette.amber, fontSize: 12) + 10
         _ = drawBadge("Universal arm64 + x86_64", x: bx, yTop: 72, canvasH: h, accent: Palette.blue, fontSize: 12)
 
         drawText("typewriterd", x: textX, yTop: 118, w: textW, h: 78,
@@ -294,10 +294,10 @@ func renderBanner(cfg: RenderConfig, outPath: String) {
         var px = textX
         let pillY: CGFloat = 294
         let pills: [(String, NSColor)] = [
-            ("6 Switch Presets + Normalization", Palette.amber),
-            ("Smart Auto-Mute (Speaker/Mic/App)", Palette.teal),
-            ("Wait-Free SPSC + Room Resonance", Palette.green),
-            ("Preferences UI + KO/EN + Zero Logs", Palette.purple)
+            ("6 Switch Presets + 140Hz Low-Cut", Palette.amber),
+            ("Per-Device Profiles + Custom Hotkeys", Palette.teal),
+            ("Wait-Free SPSC + Zero-Restart TCC", Palette.green),
+            ("3-Tab Prefs UI + Session WPM Stats", Palette.purple)
         ]
         for (idx, item) in pills.enumerated() {
             let yOff: CGFloat = idx < 2 ? pillY : pillY + 42
@@ -390,15 +390,15 @@ func renderArchitecture(outPath: String) {
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.amber)
 
         drawSubBox(title: "PolyphonicMixer (64-Voice DSP)",
-                   body: "- Linear resampling & de-click steal\n- Stereo early reflections (4K ring)\n- Stereo equal-power panner\n- tanhf(0.9x) soft limiter",
+                   body: "- Linear resampling & de-click steal\n- ~140 Hz low-cut HPF (desk thump trim)\n- Stereo early reflections & panner\n- tanhf(0.9x) soft limiter",
                    x: col3X + 18, yTop: col3Y + 48, w: 299, h: 170, canvasH: h, accent: Palette.amber)
 
         drawSubBox(title: "SoundBank (Atomic + Epoch)",
-                   body: "- 23 slots + peak normalization\n- 5 DSP presets + WAV/Mechvibes\n- Lock-free pointer swap\n- render_epoch_ reclamation",
+                   body: "- 23 slots + peak normalization\n- 5 DSP presets + WAV/Mechvibes\n- Per-device UID profile swap\n- render_epoch_ reclamation",
                    x: col3X + 329, yTop: col3Y + 48, w: 299, h: 170, canvasH: h, accent: Palette.amber)
 
         drawSubBox(title: "CoreAudio DefaultOutput AU (AURenderCallback -> HAL)",
-                   body: "Outputs non-interleaved float32 stereo frames to default output route & detects Built-in Speaker\n(kAudioDevicePropertyDataSource). Counts silent tail frames cleanly before Auto-Idle suspend.",
+                   body: "Outputs non-interleaved float32 stereo frames to default output route, queries persistent HAL UID,\ndetects Built-in Speaker (DataSource), and counts silent tail frames before Auto-Idle suspend.",
                    x: col3X + 18, yTop: col3Y + 234, w: col3W - 36, h: 156, canvasH: h, accent: Palette.green)
 
         // Arrows connecting Col 1 <-> SPSC <-> Col 3
@@ -422,7 +422,7 @@ func renderArchitecture(outPath: String) {
         drawText("THREAD 3: AUDIO LIFECYCLE, CONTEXT & IPC SERVER",
                  x: 66, yTop: botY + 14, w: cardW - 36, h: 20,
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.blue)
-        drawText("- Wake pipe + Auto-Idle AudioUnit suspend + HAL input mic & output speaker monitors\n- VNODE directory config watcher (250 ms debounce hot-reload, self-save suppression)\n- POSIX AF_UNIX ControlServer (status, set, pack, reload) + flock singleton lock",
+        drawText("- Wake pipe + Auto-Idle AudioUnit suspend + HAL UID profile switcher & mic monitor\n- Zero-restart Input Monitoring 2s recovery poll + SessionStats rolling 60s WPM ring\n- POSIX AF_UNIX ControlServer (status, stats, set, pack, reload) + flock singleton lock",
                  x: 66, yTop: botY + 42, w: cardW - 36, h: 80,
                  canvasH: h, font: sysFont(13, .regular), color: Palette.textSecondary, lineSpacing: 4)
 
@@ -431,7 +431,7 @@ func renderArchitecture(outPath: String) {
         drawText("THREAD 4: MAIN THREAD (APPKIT & CONTEXT UI)",
                  x: 754, yTop: botY + 14, w: cardW - 36, h: 20,
                  canvasH: h, font: monoFont(12.5, .bold), color: Palette.purple)
-        drawText("- Localized (EN/KO) NSStatusItem slider menu, Smart Auto-Mute menu & Preferences window\n- NSWorkspace bundle-ID observer (per-app rules) + SMAppService Launch at Login\n- NSWorkspaceWillSleep/DidWake reset + explicit-click GitHub release update check",
+        drawText("- Localized (EN/KO) NSStatusItem slider + Stats row & 3-tab Preferences window (Cmd+,)\n- App Rules GUI editor, Hotkey Recorder, NSWorkspace bundle monitor & SMAppService\n- NSWorkspaceWillSleep/DidWake reset + explicit-click GitHub release update check",
                  x: 754, yTop: botY + 42, w: cardW - 36, h: 80,
                  canvasH: h, font: sysFont(13, .regular), color: Palette.textSecondary, lineSpacing: 4)
 
@@ -764,7 +764,8 @@ func renderMenuBarGuide(cfg: RenderConfig, outPath: String) {
             let kind: Int // 0 normal, 1 dimmed header, 2 separator, 3 active-selected, 4 checked, 5 volume slider
         }
         let entries: [MenuEntry] = [
-            MenuEntry(label: "TypewriterDaemon 0.2.0 - Active", trailing: "", kind: 1),
+            MenuEntry(label: "TypewriterDaemon 0.3.0 - Active", trailing: "", kind: 1),
+            MenuEntry(label: "Today: 1,420 keys (68 WPM)", trailing: "", kind: 1),
             MenuEntry(label: "Pause Sound", trailing: "^Opt+Cmd+M", kind: 0),
             MenuEntry(label: "", trailing: "", kind: 2),
             MenuEntry(label: "Volume", trailing: "80%", kind: 5),
@@ -879,25 +880,25 @@ func renderMenuBarGuide(cfg: RenderConfig, outPath: String) {
         let callX: CGFloat = 736
         let callW: CGFloat = 536
         let callouts: [(String, String, String, NSColor, CGFloat)] = [
-            ("1. Live Status & Hotkey Mute",
-             "typewriterctl status [--json] | Ctrl+Opt+Cmd+M",
-             "Shows CG/HID grants, active app, speaker/mic auto-mute reason, effective pack, and stats.",
+            ("1. Live Status & Session Stats",
+             "typewriterctl status | stats [--reset]",
+             "Shows CG/HID grants, active HAL UID, per-device profile state, and memory-only WPM stats.",
              Palette.teal, statusMidY),
-            ("2. Slider Volume & Live Controls",
+            ("2. Custom Hotkeys & Live Volume",
              "typewriterctl toggle | volume 80 | set <k> <v>",
-             "Continuous slider and CLI `set` persist directly to config.json with hot-reload sync.",
+             "Continuous slider, custom toggle & next-pack hotkeys, and CLI `set` sync with config.json.",
              Palette.blue, pauseMidY),
-            ("3. 6 Built-In Presets + Import",
-             "typewriterctl pack topre | import-pack <dir>",
-             "Swap buckling, topre, linear, mx-blue, or import Mechvibes/Bucklespring packs with normalization.",
+            ("3. 6 Presets, Low-Cut & Device Profiles",
+             "typewriterctl set low_cut_enabled on",
+             "Swap 6 packs, trim desk rumble (~140 Hz HPF), and auto-switch profiles per DAC or AirPods.",
              Palette.amber, soundPackMidY),
-            ("4. Smart Auto-Mute Context",
+            ("4. Smart Auto-Mute & App Rules GUI",
              "typewriterctl set mute_on_builtin_speaker on",
-             "Mutes automatically on internal speaker, active microphone, Secure Input, or app rules.",
+             "Mutes on internal speaker, active mic, Secure Input, or GUI-edited app bundle rules.",
              Palette.green, smartMidY),
-            ("5. Preferences, EN/KO & Updates",
+            ("5. 3-Tab Preferences UI & Zero-Restart TCC",
              "Preferences Window (Cmd+,) & Launch at Login",
-             "Native AppKit sliders, packs folder shortcut, EN/KO locale UI, and on-demand release check.",
+             "Audio/Device, Automation/Hotkeys, and Session Stats tabs plus 2s TCC auto-recovery.",
              Palette.purple, prefsMidY)
         ]
 
@@ -968,7 +969,7 @@ func renderSetupFlow(outPath: String) {
                 title: "Grant Input Monitoring",
                 subtitle: "Open TypewriterDaemon.app and click\n\"Grant Input Monitoring Permission...\"\nin System Settings > Privacy & Security.",
                 cmd: "/Applications/TypewriterDaemon.app/\nContents/MacOS/typewriterd --check-permissions",
-                detail: "Confirm CG=granted and HID=granted so modifiers, Fn, and CapsLock work.",
+                detail: "Confirm CG=granted and HID=granted; attaches automatically within 2s (no restart).",
                 accent: Palette.teal
             ),
             StepCard(

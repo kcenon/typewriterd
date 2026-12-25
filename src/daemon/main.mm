@@ -17,8 +17,10 @@
 #include "typewriter/audio/typewriter_synth.hpp"
 #include "typewriter/audio/wav_loader.hpp"
 #include "typewriter/core/config.hpp"
+#include "typewriter/core/hotkey.hpp"
 #include "typewriter/core/json.hpp"
 #include "typewriter/core/key_router.hpp"
+#include "typewriter/core/session_stats.hpp"
 #include "typewriter/core/spsc_ring_buffer.hpp"
 #include "typewriter/ipc/control_protocol.hpp"
 
@@ -433,9 +435,10 @@ public:
         }
 
         enabled_.store(cfg_.enabled, std::memory_order_release);
-        effective_pack_ = cfg_.pack_name;
+        set_effective_pack_locked(cfg_.pack_name);
         mixer_.set_master_gain(cfg_.volume);
         mixer_.set_room_resonance(cfg_.room_resonance);
+        mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
         router_.update_config(cfg_);
         router_.update_slot_counts(*bank);
         mixer_.swap_sound_bank(std::move(bank), false);
@@ -459,16 +462,38 @@ public:
             if (!self || self->shutdown_requested_.load(std::memory_order_acquire)) {
                 return;
             }
+            const std::string name = info.name;
+            const std::string uid = info.uid;
             const bool is_spk = info.is_builtin_speaker;
             dispatch_async(dispatch_get_main_queue(), ^{
-                self->handle_device_speaker_changed(is_spk);
+                self->handle_device_changed(name, uid, is_spk);
             });
         };
 
         if (!audio_.initialize(hooks, cfg_.preferred_buffer_frames, cfg_.idle_timeout_ms, err)) {
             return false;
         }
-        audio_is_builtin_speaker_ = audio_.current_device().is_builtin_speaker;
+        {
+            const auto dev = audio_.current_device();
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            current_device_name_ = dev.name;
+            current_device_uid_ = dev.uid;
+            audio_is_builtin_speaker_ = dev.is_builtin_speaker;
+            if (cfg_.remember_device_profiles && !current_device_uid_.empty()) {
+                if (const auto it = cfg_.device_profiles.find(current_device_uid_);
+                    it != cfg_.device_profiles.end()) {
+                    cfg_.volume = it->second.volume;
+                    cfg_.room_resonance = it->second.room_resonance;
+                    cfg_.low_cut_enabled = it->second.low_cut_enabled;
+                    mixer_.set_master_gain(cfg_.volume);
+                    mixer_.set_room_resonance(cfg_.room_resonance);
+                    mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+                } else {
+                    cfg_.device_profiles[current_device_uid_] = typewriter::DeviceAudioProfile{
+                        cfg_.volume, cfg_.room_resonance, cfg_.low_cut_enabled};
+                }
+            }
+        }
 
         if (opts_.debug_events) {
             debug_stop_.store(false, std::memory_order_release);
@@ -479,10 +504,20 @@ public:
             if (!CGPreflightListenEventAccess()) {
                 (void)CGRequestListenEventAccess();
             }
-            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+            apply_hotkeys_locked();
             input_.set_toggle_hotkey_callback([this]() {
                 if (!shutdown_requested_.load(std::memory_order_acquire)) {
                     (void)toggle_pause();
+                }
+            });
+            input_.set_next_pack_hotkey_callback([this]() {
+                if (!shutdown_requested_.load(std::memory_order_acquire)) {
+                    cycle_next_pack();
+                }
+            });
+            input_.set_permissions_changed_callback([this](const typewriter::PermissionStatus&) {
+                if (!shutdown_requested_.load(std::memory_order_acquire)) {
+                    status_bar_.refresh();
                 }
             });
             if (!input_.start([this](const typewriter::KeyEvent& ev) { on_key_event(ev); }, err)) {
@@ -577,7 +612,17 @@ public:
             {
                 std::lock_guard<std::mutex> lock(state_mutex_);
                 cfg_.toggle_hotkey_enabled = !cfg_.toggle_hotkey_enabled;
-                input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+                apply_hotkeys_locked();
+                persist_config_locked();
+            }
+            status_bar_.refresh();
+        };
+        actions.toggle_low_cut = [this]() {
+            {
+                std::lock_guard<std::mutex> lock(state_mutex_);
+                cfg_.low_cut_enabled = !cfg_.low_cut_enabled;
+                mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+                sync_current_device_profile_locked();
                 persist_config_locked();
             }
             status_bar_.refresh();
@@ -632,6 +677,32 @@ public:
     }
 
 private:
+    void set_effective_pack_locked(const std::string& pack) {
+        effective_pack_ = pack;
+        active_pack_id_.store(session_stats_.register_pack_name(pack), std::memory_order_relaxed);
+    }
+
+    void sync_current_device_profile_locked() {
+        if (cfg_.remember_device_profiles && !current_device_uid_.empty()) {
+            cfg_.device_profiles[current_device_uid_] = typewriter::DeviceAudioProfile{
+                cfg_.volume, cfg_.room_resonance, cfg_.low_cut_enabled};
+        }
+    }
+
+    void apply_hotkeys_locked() {
+        typewriter::HotkeySpec t_spec{};
+        if (typewriter::parse_hotkey(cfg_.toggle_hotkey, t_spec)) {
+            input_.set_toggle_hotkey_spec(cfg_.toggle_hotkey_enabled, t_spec);
+        } else {
+            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+        }
+        typewriter::HotkeySpec n_spec{};
+        if (!typewriter::parse_hotkey(cfg_.next_pack_hotkey, n_spec)) {
+            n_spec = typewriter::HotkeySpec{};
+        }
+        input_.set_next_pack_hotkey_spec(n_spec);
+    }
+
     void persist_config_locked() {
         config_watcher_.suppress_next_change();
         std::string save_err;
@@ -675,21 +746,67 @@ private:
             if (next_bank) {
                 router_.update_slot_counts(*next_bank);
                 mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
-                effective_pack_ = target_pack;
+                set_effective_pack_locked(target_pack);
             }
         }
     }
 
-    void handle_device_speaker_changed(bool is_builtin_speaker) {
+    void handle_device_changed(const std::string& dev_name,
+                               const std::string& dev_uid,
+                               bool is_builtin_speaker) {
         if (shutdown_requested_.load(std::memory_order_acquire)) {
             return;
         }
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
+            if (cfg_.remember_device_profiles &&
+                !current_device_uid_.empty() &&
+                current_device_uid_ != dev_uid) {
+                sync_current_device_profile_locked();
+            }
+            current_device_name_ = dev_name;
+            current_device_uid_ = dev_uid;
             audio_is_builtin_speaker_ = is_builtin_speaker;
+
+            if (cfg_.remember_device_profiles && !dev_uid.empty()) {
+                if (const auto it = cfg_.device_profiles.find(dev_uid);
+                    it != cfg_.device_profiles.end()) {
+                    cfg_.volume = it->second.volume;
+                    cfg_.room_resonance = it->second.room_resonance;
+                    cfg_.low_cut_enabled = it->second.low_cut_enabled;
+                    mixer_.set_master_gain(cfg_.volume);
+                    mixer_.set_room_resonance(cfg_.room_resonance);
+                    mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+                } else {
+                    sync_current_device_profile_locked();
+                }
+            }
             recompute_context_and_mute_locked();
         }
         status_bar_.refresh();
+    }
+
+    void cycle_next_pack() {
+        std::string next_name;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            const auto packs = collect_available_packs_locked();
+            if (packs.size() <= 1) {
+                return;
+            }
+            size_t idx = 0;
+            for (size_t i = 0; i < packs.size(); ++i) {
+                if (packs[i] == cfg_.pack_name) {
+                    idx = (i + 1) % packs.size();
+                    break;
+                }
+            }
+            next_name = packs[idx];
+        }
+        if (!next_name.empty()) {
+            std::string err;
+            (void)select_pack(next_name, err);
+        }
     }
 
     void handle_app_changed(const std::string& bundle_id) {
@@ -750,7 +867,23 @@ private:
             snap.cfg = cfg_;
             snap.available_packs = collect_available_packs_locked();
             snap.active_app = active_app_;
+            snap.current_device_name = current_device_name_;
+            snap.current_device_uid = current_device_uid_;
+            snap.stats = session_stats_.snapshot(steady_now_ns());
         }
+
+        for (NSRunningApplication* app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+            if (app.activationPolicy != NSApplicationActivationPolicyRegular ||
+                !app.bundleIdentifier ||
+                app.bundleIdentifier.length == 0) {
+                continue;
+            }
+            const std::string bid(app.bundleIdentifier.UTF8String);
+            const std::string name = app.localizedName ? std::string(app.localizedName.UTF8String) : bid;
+            snap.running_apps.emplace_back(name, bid);
+        }
+        std::sort(snap.running_apps.begin(), snap.running_apps.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
 
         typewriter::macos::PreferencesCallbacks cbs;
         cbs.apply_config = [this](const typewriter::Config& next, bool save_disk) {
@@ -778,6 +911,13 @@ private:
             std::string err;
             (void)reload_all(err);
         };
+        cbs.get_stats = [this]() {
+            return session_stats_.snapshot(steady_now_ns());
+        };
+        cbs.reset_stats = [this]() {
+            session_stats_.reset();
+            status_bar_.refresh();
+        };
         prefs_window_.show(snap, std::move(cbs));
     }
 
@@ -796,15 +936,17 @@ private:
                 }
                 router_.update_slot_counts(*next_bank);
                 mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
-                effective_pack_ = next_cfg.pack_name;
+                set_effective_pack_locked(next_cfg.pack_name);
             }
             cfg_ = std::move(next_cfg);
             enabled_.store(cfg_.enabled, std::memory_order_release);
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
+            mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+            sync_current_device_profile_locked();
             audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
             audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
-            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+            apply_hotkeys_locked();
             router_.update_config(cfg_);
             recompute_context_and_mute_locked();
             if (save_disk) {
@@ -832,9 +974,16 @@ private:
                                            : perms.secure_input_active;
         snap.auto_mute_reason = auto_mute_reason_.load(std::memory_order_relaxed);
         snap.active_app = active_app_;
+        snap.device_name = current_device_name_;
         snap.mute_on_builtin_speaker = cfg_.mute_on_builtin_speaker;
         snap.mute_on_mic_active = cfg_.mute_on_mic_active;
         snap.toggle_hotkey_enabled = cfg_.toggle_hotkey_enabled;
+        snap.toggle_hotkey = cfg_.toggle_hotkey;
+        snap.low_cut_enabled = cfg_.low_cut_enabled;
+        snap.show_session_stats = cfg_.show_session_stats;
+        if (cfg_.show_session_stats) {
+            snap.session_stats = session_stats_.snapshot(steady_now_ns());
+        }
         snap.is_builtin_speaker = audio_is_builtin_speaker_;
         snap.mic_active = mic_active_;
         return snap;
@@ -867,6 +1016,7 @@ private:
             std::lock_guard<std::mutex> lock(state_mutex_);
             cfg_.volume = static_cast<float>(pct) / 100.0f;
             mixer_.set_master_gain(cfg_.volume);
+            sync_current_device_profile_locked();
         }
         status_bar_.refresh();
         return pct;
@@ -884,7 +1034,7 @@ private:
             router_.update_slot_counts(*next_bank);
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
             cfg_.pack_name = next_cfg.pack_name;
-            effective_pack_ = cfg_.pack_name;
+            set_effective_pack_locked(cfg_.pack_name);
             recompute_context_and_mute_locked();
         }
         status_bar_.refresh();
@@ -909,13 +1059,15 @@ private:
                 return false;
             }
             cfg_ = std::move(next_cfg);
-            effective_pack_ = cfg_.pack_name;
+            set_effective_pack_locked(cfg_.pack_name);
             enabled_.store(cfg_.enabled, std::memory_order_release);
             mixer_.set_master_gain(cfg_.volume);
             mixer_.set_room_resonance(cfg_.room_resonance);
+            mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+            sync_current_device_profile_locked();
             audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
             audio_.set_preferred_buffer_frames(cfg_.preferred_buffer_frames);
-            input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+            apply_hotkeys_locked();
             router_.update_config(cfg_);
             router_.update_slot_counts(*next_bank);
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
@@ -976,6 +1128,12 @@ private:
             return;
         }
 
+        if (ev.action == typewriter::KeyAction::Down &&
+            ev.source != typewriter::InputSource::Synthetic) {
+            session_stats_.record_keydown_lockfree(
+                ev.timestamp_ns, active_pack_id_.load(std::memory_order_relaxed));
+        }
+
         std::array<typewriter::SoundTrigger, 4> trigs{};
         const size_t n = router_.route(ev, trigs.data(), trigs.size());
         for (size_t i = 0; i < n; ++i) {
@@ -1022,6 +1180,32 @@ private:
         } else if (key == "toggle_hotkey_enabled") {
             if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
             next_cfg.toggle_hotkey_enabled = bval;
+        } else if (key == "low_cut_enabled") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.low_cut_enabled = bval;
+        } else if (key == "remember_device_profiles") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.remember_device_profiles = bval;
+        } else if (key == "show_session_stats") {
+            if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
+            next_cfg.show_session_stats = bval;
+        } else if (key == "toggle_hotkey") {
+            const auto* s = val ? val->as_string() : nullptr;
+            typewriter::HotkeySpec spec{};
+            if (!s || !typewriter::parse_hotkey(*s, spec)) {
+                err = "invalid hotkey format (e.g. ctrl+opt+cmd+m)";
+                return false;
+            }
+            next_cfg.toggle_hotkey = spec.empty() ? std::string() : typewriter::format_hotkey(spec);
+            next_cfg.toggle_hotkey_enabled = !next_cfg.toggle_hotkey.empty();
+        } else if (key == "next_pack_hotkey") {
+            const auto* s = val ? val->as_string() : nullptr;
+            typewriter::HotkeySpec spec{};
+            if (!s || !typewriter::parse_hotkey(*s, spec)) {
+                err = "invalid hotkey format (e.g. ctrl+opt+cmd+p or none)";
+                return false;
+            }
+            next_cfg.next_pack_hotkey = spec.empty() ? std::string() : typewriter::format_hotkey(spec);
         } else if (key == "key_up_enabled") {
             if (!parse_json_bool(val, bval)) { err = "expected boolean/on/off"; return false; }
             next_cfg.key_up_enabled = bval;
@@ -1087,18 +1271,33 @@ private:
             }
             router_.update_slot_counts(*next_bank);
             mixer_.swap_sound_bank(std::move(next_bank), audio_.is_running());
-            effective_pack_ = next_cfg.pack_name;
+            set_effective_pack_locked(next_cfg.pack_name);
         }
 
         cfg_ = std::move(next_cfg);
         enabled_.store(cfg_.enabled, std::memory_order_release);
         mixer_.set_room_resonance(cfg_.room_resonance);
+        mixer_.set_low_cut_enabled(cfg_.low_cut_enabled);
+        sync_current_device_profile_locked();
         audio_.set_idle_timeout_ms(cfg_.idle_timeout_ms);
-        input_.set_toggle_hotkey_enabled(cfg_.toggle_hotkey_enabled);
+        apply_hotkeys_locked();
         router_.update_config(cfg_);
         recompute_context_and_mute_locked();
         persist_config_locked();
         return true;
+    }
+
+    typewriter::JsonValue build_session_stats_json(const typewriter::SessionStatsSnapshot& ss) {
+        typewriter::JsonValue::Object pk_obj;
+        for (const auto& [pname, cnt] : ss.pack_counts) {
+            pk_obj.emplace(pname, cnt);
+        }
+        typewriter::JsonValue::Object out;
+        out.emplace("total_keystrokes", ss.total_keystrokes);
+        out.emplace("current_wpm", ss.current_wpm);
+        out.emplace("peak_wpm", ss.peak_wpm);
+        out.emplace("pack_counts", typewriter::JsonValue(std::move(pk_obj)));
+        return typewriter::JsonValue(std::move(out));
     }
 
     typewriter::JsonValue handle_ipc(const typewriter::JsonValue& req) {
@@ -1121,6 +1320,7 @@ private:
 
             typewriter::JsonValue::Object dev_obj;
             dev_obj.emplace("name", dev.name);
+            dev_obj.emplace("uid", dev.uid);
             dev_obj.emplace("sample_rate", dev.sample_rate);
             dev_obj.emplace("buffer_frames", dev.buffer_frames);
             dev_obj.emplace("active", dev.active);
@@ -1138,6 +1338,8 @@ private:
             stats_obj.emplace("triggers_dropped", mixer_.triggers_dropped());
             stats_obj.emplace("tap_timeouts", input_.tap_timeout_count());
             stats_obj.emplace("voices_stolen", mixer_.voices_stolen());
+
+            const auto ss = session_stats_.snapshot(steady_now_ns());
 
             typewriter::JsonValue::Object out;
             out.emplace("ok", true);
@@ -1159,6 +1361,11 @@ private:
             out.emplace("mute_on_builtin_speaker", cfg_.mute_on_builtin_speaker);
             out.emplace("mute_on_mic_active", cfg_.mute_on_mic_active);
             out.emplace("toggle_hotkey_enabled", cfg_.toggle_hotkey_enabled);
+            out.emplace("toggle_hotkey", cfg_.toggle_hotkey);
+            out.emplace("next_pack_hotkey", cfg_.next_pack_hotkey);
+            out.emplace("low_cut_enabled", cfg_.low_cut_enabled);
+            out.emplace("remember_device_profiles", cfg_.remember_device_profiles);
+            out.emplace("show_session_stats", cfg_.show_session_stats);
             out.emplace("velocity_dynamics", static_cast<double>(cfg_.velocity_dynamics));
             out.emplace("room_resonance", static_cast<double>(cfg_.room_resonance));
             out.emplace("normalize_packs", cfg_.normalize_packs);
@@ -1168,6 +1375,29 @@ private:
             out.emplace("audio_device", typewriter::JsonValue(std::move(dev_obj)));
             out.emplace("permissions", typewriter::JsonValue(std::move(perm_obj)));
             out.emplace("stats", typewriter::JsonValue(std::move(stats_obj)));
+            out.emplace("session_stats", build_session_stats_json(ss));
+            return typewriter::JsonValue(std::move(out));
+        }
+
+        if (cmd == "stats") {
+            bool do_reset = false;
+            (void)parse_json_bool(req.find("reset"), do_reset);
+            if (do_reset) {
+                session_stats_.reset();
+                status_bar_.refresh();
+            }
+            const auto ss = session_stats_.snapshot(steady_now_ns());
+            typewriter::JsonValue::Object out;
+            out.emplace("ok", true);
+            out.emplace("reset", do_reset);
+            out.emplace("total_keystrokes", ss.total_keystrokes);
+            out.emplace("current_wpm", ss.current_wpm);
+            out.emplace("peak_wpm", ss.peak_wpm);
+            typewriter::JsonValue::Object pk_obj;
+            for (const auto& [pname, cnt] : ss.pack_counts) {
+                pk_obj.emplace(pname, cnt);
+            }
+            out.emplace("pack_counts", typewriter::JsonValue(std::move(pk_obj)));
             return typewriter::JsonValue(std::move(out));
         }
 
@@ -1260,8 +1490,12 @@ private:
     typewriter::Config cfg_{};
     std::string effective_pack_{"buckling"};
     std::string active_app_;
+    std::string current_device_name_;
+    std::string current_device_uid_;
     bool audio_is_builtin_speaker_ = false;
     bool mic_active_ = false;
+    typewriter::SessionStats session_stats_;
+    std::atomic<uint16_t> active_pack_id_{0};
     typewriter::PolyphonicMixer mixer_;
     typewriter::KeyRouter router_;
     typewriter::macos::MacOSAudioBackend audio_;

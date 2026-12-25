@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(typewriterd VERSION 0.2.0 LANGUAGES CXX OBJCXX)
+project(typewriterd VERSION 0.3.0 LANGUAGES CXX OBJCXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,9 @@ endif()
 add_library(typewriter_core STATIC
     src/core/json.cpp
     src/core/config.cpp
+    src/core/hotkey.cpp
     src/core/key_router.cpp
+    src/core/session_stats.cpp
     src/audio/sound_bank.cpp
     src/audio/typewriter_synth.cpp
     src/audio/wav_loader.cpp
@@ -166,6 +168,8 @@ add_executable(typewriter_tests
     tests/test_polyphonic_mixer.cpp
     tests/test_synth_and_wav.cpp
     tests/test_pack_importer.cpp
+    tests/test_hotkey.cpp
+    tests/test_session_stats.cpp
     tests/test_config.cpp
     tests/test_macos_keycode_map.cpp
     tests/test_ipc_protocol.cpp

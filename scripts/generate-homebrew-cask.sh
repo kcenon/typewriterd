@@ -7,7 +7,7 @@ CASK_OUT="${1:-$REPO_ROOT/packaging/homebrew/typewriterdaemon.rb}"
 
 VERSION="$(sed -n 's/^project(typewriterd VERSION \([0-9.]*\).*/\1/p' "$REPO_ROOT/CMakeLists.txt" | head -n 1)"
 if [[ -z "$VERSION" ]]; then
-    VERSION="0.2.0"
+    VERSION="0.3.0"
 fi
 
 DMG_NAME="TypewriterDaemon-${VERSION}-macos-universal.dmg"

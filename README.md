@@ -4,19 +4,19 @@
 
 Low-latency, privacy-preserving macOS background typewriter sound daemon written in C++20 and Objective-C++ with CMake.
 
-[Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md) | [v0.2.0 Roadmap](docs/improvement-plan-v0.2.md)
+[Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md) | [Porting Guide](docs/porting-guide.md) | [v0.3.0 Roadmap](docs/improvement-plan-v0.3.md)
 
 ## Features
 
-- **System-wide input observation**: Captures keystrokes across all macOS applications using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`.
-- **Smart Auto-Mute & context awareness**: Optional automatic mute when output falls back to internal MacBook speakers (`mute_on_builtin_speaker`), when any microphone input stream becomes active (`mute_on_mic_active`), or per-application using privacy-preserving bundle ID matching (`app_rules`), plus instant toggle hotkey (`Ctrl+Opt+Cmd+M`).
+- **System-wide input observation & zero-restart TCC recovery**: Captures keystrokes across all macOS applications using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`. If Input Monitoring permission is initially missing, the daemon polls every 2 seconds and attaches listeners automatically as soon as granted without requiring a restart.
+- **Smart Auto-Mute & context awareness**: Optional automatic mute when output falls back to internal MacBook speakers (`mute_on_builtin_speaker`), when any microphone input stream becomes active (`mute_on_mic_active`), or per-application using privacy-preserving bundle ID matching (`app_rules`), plus configurable global **Toggle Mute** (`Ctrl+Opt+Cmd+M` by default) and **Next Sound Pack** hotkeys. External physical keyboards are never auto-muted and continue playing normally.
 - **Full special-key & repeat coverage**:
   - Standard typing keys, Space, Return/Numpad Enter, Backspace, Forward Delete, Tab, Escape, Arrow/Navigation keys, F1-F20.
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
-  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, and RT-safe stereo `room_resonance`).
-- **IBM Model M default + 5 built-in presets + pack importer**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside built-in `"typewriter"`, `"topre"`, `"linear"`, and `"mx-blue"` presets, automatic loudness normalization (`normalize_packs`), and Mechvibes/Bucklespring `typewriterctl import-pack`.
-- **Native macOS bundle, Preferences UI & EN/KO menu bar**: Includes `AppIcon.icns`, continuous inline volume slider in `NSMenu`, native AppKit Preferences window (`Cmd+,`), `SMAppService` Launch at Login, automatic English/Korean UI localization, explicit-click update check, and automatic `config.json` hot-reload.
+  - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, RT-safe stereo `room_resonance`, and toggleable ~140 Hz `low_cut_enabled` desk-rumble HPF).
+- **Per-device audio profiles & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside built-in `"typewriter"`, `"topre"`, `"linear"`, and `"mx-blue"` presets, automatic loudness normalization (`normalize_packs`), Mechvibes/Bucklespring `typewriterctl import-pack`, and optional `remember_device_profiles` keyed by CoreAudio HAL device UID.
+- **3-tab Native Preferences UI, EN/KO Menu Bar & Session Stats**: Includes `AppIcon.icns`, continuous inline volume slider and optional 1-line Session Stats row in `NSMenu`, 3-tab AppKit Preferences window (`Cmd+,`) with a GUI App Rules editor, interactive Hotkey Recorder, `SMAppService` Launch at Login, automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
 - **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes, action types (`down`/`up`/`repeat`), and frontmost application bundle identifiers. Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
 
@@ -75,7 +75,13 @@ This creates the following artifacts under `dist/`:
 - `TypewriterDaemon-<version>-macos-universal.zip` (portable zipped `.app` bundle)
 - `SHA256SUMS.txt`
 
-A Homebrew Cask template is maintained at [`packaging/homebrew/typewriterdaemon.rb`](packaging/homebrew/typewriterdaemon.rb) and can be updated from `dist/SHA256SUMS.txt` using `./scripts/generate-homebrew-cask.sh`.
+A Homebrew Tap and Cask manifest are provided for macOS installation:
+
+```bash
+brew install --cask kcenon/tap/typewriterdaemon
+```
+
+You can also inspect [`packaging/homebrew/typewriterdaemon.rb`](packaging/homebrew/typewriterdaemon.rb) directly or regenerate it from `dist/SHA256SUMS.txt` using `./scripts/generate-homebrew-cask.sh`.
 
 Options & code-signing environment variables:
 - `--arch arm64`: build Apple Silicon-only release packages.
@@ -100,6 +106,7 @@ Options & code-signing environment variables:
 
 ```bash
 typewriterctl status
+typewriterctl stats [--reset]
 typewriterctl pause
 typewriterctl resume
 typewriterctl toggle
@@ -107,6 +114,10 @@ typewriterctl volume 75
 typewriterctl packs
 typewriterctl pack buckling
 typewriterctl pack topre
+typewriterctl set low_cut_enabled on
+typewriterctl set remember_device_profiles on
+typewriterctl set toggle_hotkey ctrl+opt+cmd+k
+typewriterctl set next_pack_hotkey ctrl+opt+cmd+p
 typewriterctl set mute_on_builtin_speaker on
 typewriterctl set room_resonance 0.2
 typewriterctl import-pack ~/Downloads/mechvibes-pack --name my-pack
@@ -145,10 +156,16 @@ This downloads recorded IBM Model M `.wav` samples from upstream [`zevv/bucklesp
   "stereo_pan_strength": 0.5,
   "velocity_dynamics": 0.25,
   "room_resonance": 0.15,
+  "low_cut_enabled": false,
   "normalize_packs": true,
+  "remember_device_profiles": true,
+  "device_profiles": {},
   "mute_on_builtin_speaker": false,
   "mute_on_mic_active": false,
   "toggle_hotkey_enabled": true,
+  "toggle_hotkey": "ctrl+opt+cmd+m",
+  "next_pack_hotkey": "",
+  "show_session_stats": true,
   "margin_bell_mode": "off",
   "margin_bell_column": 72,
   "idle_timeout_ms": 15000,
@@ -180,11 +197,14 @@ Any omitted key category automatically falls back to the built-in DSP typewriter
 
 ### Persistent Code Signing (Recommended)
 
-Ad-hoc signatures (`SIGN_IDENTITY="-"`) change CDHash on rebuild, requiring you to re-toggle Input Monitoring in System Settings after updates. To keep permissions across rebuilds, create a local self-signed Code Signing certificate in **Keychain Access** (`Keychain Access > Certificate Assistant > Create a Certificate...`, Identity Type: `Self Signed Root`, Certificate Type: `Code Signing`, name e.g. `TypewriterDaemon Local`), then sign with:
+Ad-hoc signatures (`SIGN_IDENTITY="-"`) change CDHash on rebuild, requiring you to re-toggle Input Monitoring in System Settings after updates. Create and trust a 10-year local Code Signing certificate automatically with:
 
 ```bash
-SIGN_IDENTITY="TypewriterDaemon Local" ./scripts/install-agent.sh
+./scripts/setup-local-signing.sh
+./scripts/install-agent.sh
 ```
+
+`scripts/sign-bundle.sh` auto-detects `"TypewriterDaemon Local"` from your login keychain on every subsequent rebuild (`SIGN_IDENTITY="TypewriterDaemon Local"` can also be passed explicitly).
 
 ### Install & Uninstall
 

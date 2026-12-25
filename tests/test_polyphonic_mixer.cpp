@@ -108,3 +108,28 @@ TEST_CASE("PolyphonicMixer early reflection room resonance decays cleanly") {
     REQUIRE(total_energy > 0.5);
     REQUIRE(mixer.silent_frames() > 500);
 }
+
+TEST_CASE("PolyphonicMixer low-cut HPF remains bounded and decays to silent frames") {
+    auto bank = typewriter::synthesize_builtin_linear_bank();
+    typewriter::PolyphonicMixer mixer(std::move(bank), 0.90f);
+    mixer.set_low_cut_enabled(true);
+    REQUIRE(mixer.low_cut_enabled());
+
+    REQUIRE(mixer.enqueue(typewriter::SoundTrigger{
+        static_cast<uint16_t>(typewriter::KeyCategory::Space), 0, 1.0f, 1.0f, 0.0f}));
+
+    std::vector<float> l(256, 0.0f);
+    std::vector<float> r(256, 0.0f);
+    double energy = 0.0;
+    for (int b = 0; b < 40; ++b) {
+        mixer.render(l.data(), r.data(), 256);
+        for (size_t i = 0; i < 256; ++i) {
+            REQUIRE(std::isfinite(l[i]));
+            REQUIRE(std::isfinite(r[i]));
+            REQUIRE(std::abs(l[i]) <= 1.0f);
+            energy += static_cast<double>(l[i]) * l[i];
+        }
+    }
+    REQUIRE(energy > 0.05);
+    REQUIRE(mixer.silent_frames() > 1000);
+}

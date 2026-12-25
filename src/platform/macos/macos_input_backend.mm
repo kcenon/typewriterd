@@ -91,6 +91,35 @@ uint64_t modifier_generic_mask(uint16_t vk) noexcept {
     }
 }
 
+uint64_t pack_hotkey_bits(bool enabled, const HotkeySpec& spec) noexcept {
+    uint16_t vk = 0;
+    if (!enabled || !spec.valid() || !vk_from_hotkey_key(spec.key, vk)) {
+        return 0ULL;
+    }
+    const uint64_t mods = (spec.ctrl ? 1ULL : 0ULL) |
+                          (spec.opt ? 2ULL : 0ULL) |
+                          (spec.cmd ? 4ULL : 0ULL) |
+                          (spec.shift ? 8ULL : 0ULL);
+    return (1ULL << 48) | (static_cast<uint64_t>(vk) << 16) | mods;
+}
+
+bool match_packed_hotkey(uint64_t packed, uint16_t vk, CGEventFlags flags) noexcept {
+    if ((packed & (1ULL << 48)) == 0) {
+        return false;
+    }
+    const uint16_t target_vk = static_cast<uint16_t>((packed >> 16) & 0xFFFFu);
+    if (vk != target_vk) {
+        return false;
+    }
+    const uint64_t target_mods = packed & 0xFULL;
+    const uint64_t actual_mods =
+        ((flags & kCGEventFlagMaskControl) ? 1ULL : 0ULL) |
+        ((flags & kCGEventFlagMaskAlternate) ? 2ULL : 0ULL) |
+        ((flags & kCGEventFlagMaskCommand) ? 4ULL : 0ULL) |
+        ((flags & kCGEventFlagMaskShift) ? 8ULL : 0ULL);
+    return actual_mods == target_mods;
+}
+
 }  // namespace
 
 struct MacOSInputBackend::Impl {
@@ -126,21 +155,45 @@ struct MacOSInputBackend::Impl {
 
     std::mutex hotkey_mutex;
     HotkeyCallback hotkey_callback;
-    std::atomic<bool> toggle_hotkey_enabled{true};
+    HotkeyCallback next_pack_callback;
+    PermissionsChangedCallback permissions_callback;
+    bool toggle_enabled_cfg = true;
+    HotkeySpec toggle_spec_cfg{true, true, true, false, "m"};
+    std::atomic<uint64_t> toggle_hotkey_packed_{
+        (1ULL << 48) | (static_cast<uint64_t>(kVK_ANSI_M) << 16) | 7ULL};
+    std::atomic<uint64_t> next_pack_hotkey_packed_{0ULL};
+
+    bool last_cg_granted = false;
+    bool last_hid_granted = false;
+    uint32_t poll_ticks = 0;
 
     std::atomic<bool> running{false};
     std::atomic<bool> secure_input_active{false};
     std::atomic<uint64_t> tap_timeouts{0};
 
-    void trigger_toggle_hotkey() {
+    void trigger_hotkey(bool is_next_pack) {
         HotkeyCallback cb;
         {
             std::lock_guard<std::mutex> lock(hotkey_mutex);
-            cb = hotkey_callback;
+            cb = is_next_pack ? next_pack_callback : hotkey_callback;
         }
         if (cb) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 cb();
+            });
+        }
+    }
+
+    void notify_permissions_changed(bool cg_ok, bool hid_ok, bool sec_ok) {
+        PermissionsChangedCallback cb;
+        {
+            std::lock_guard<std::mutex> lock(hotkey_mutex);
+            cb = permissions_callback;
+        }
+        if (cb) {
+            PermissionStatus st{cg_ok, hid_ok, sec_ok};
+            dispatch_async(dispatch_get_main_queue(), ^{
+                cb(st);
             });
         }
     }
@@ -276,15 +329,17 @@ struct MacOSInputBackend::Impl {
             const bool is_repeat =
                 CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat) != 0;
             const CGEventFlags flags = CGEventGetFlags(event);
-            constexpr CGEventFlags kReqMods =
-                kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskCommand;
-            constexpr CGEventFlags kRelMods = kReqMods | kCGEventFlagMaskShift;
-            if (!is_repeat &&
-                vk == kVK_ANSI_M &&
-                self->toggle_hotkey_enabled.load(std::memory_order_relaxed) &&
-                (flags & kRelMods) == kReqMods) {
-                self->trigger_toggle_hotkey();
-                return event;
+            if (!is_repeat) {
+                if (match_packed_hotkey(
+                        self->toggle_hotkey_packed_.load(std::memory_order_relaxed), vk, flags)) {
+                    self->trigger_hotkey(false);
+                    return event;
+                }
+                if (match_packed_hotkey(
+                        self->next_pack_hotkey_packed_.load(std::memory_order_relaxed), vk, flags)) {
+                    self->trigger_hotkey(true);
+                    return event;
+                }
             }
             self->emit(KeyEvent{
                 physical_id_from_vk(vk),
@@ -345,53 +400,34 @@ struct MacOSInputBackend::Impl {
             pan});
     }
 
-    static void secure_timer_callback(CFRunLoopTimerRef /*timer*/, void* info) {
-        auto* self = static_cast<Impl*>(info);
-        if (!self) {
-            return;
+    void detach_taps() {
+        last_flags = 0;
+        hid_states.fill(HidKeyState{});
+        if (hid_manager) {
+            if (run_loop) {
+                IOHIDManagerUnscheduleFromRunLoop(
+                    hid_manager.get(), run_loop.get(), kCFRunLoopCommonModes);
+            }
+            (void)IOHIDManagerClose(hid_manager.get(), kIOHIDOptionsTypeNone);
+            hid_manager.reset();
         }
-        const bool active = IsSecureEventInputEnabled();
-        const bool prev = self->secure_input_active.exchange(active, std::memory_order_relaxed);
-        if (!prev && active) {
-            self->last_flags = 0;
-            self->hid_states.fill(HidKeyState{});
+        if (tap_source) {
+            if (run_loop) {
+                CFRunLoopRemoveSource(run_loop.get(), tap_source.get(), kCFRunLoopCommonModes);
+            }
+            tap_source.reset();
         }
-    }
-
-    static void synthetic_source_callback(void* info) {
-        auto* self = static_cast<Impl*>(info);
-        if (!self) {
-            return;
-        }
-        std::vector<KeyEvent> batch;
-        {
-            std::lock_guard<std::mutex> lock(self->synthetic_mutex);
-            batch.swap(self->synthetic_queue);
-        }
-        for (const auto& ev : batch) {
-            self->emit(ev);
+        if (event_tap) {
+            CGEventTapEnable(event_tap.get(), false);
+            CFMachPortInvalidate(event_tap.get());
+            event_tap.reset();
         }
     }
 
-    static void recover_source_callback(void* info) {
-        auto* self = static_cast<Impl*>(info);
-        if (!self) {
+    void attach_taps() {
+        if (!run_loop) {
             return;
         }
-        self->last_flags = 0;
-        self->hid_states.fill(HidKeyState{});
-        if (self->event_tap) {
-            CGEventTapEnable(self->event_tap.get(), true);
-        }
-    }
-
-    void run_loop_thread() {
-        pthread_setname_np("com.kcenon.typewriterd.input");
-        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-
-        run_loop.reset(CFRunLoopGetCurrent(), true);
-        secure_input_active.store(IsSecureEventInputEnabled(), std::memory_order_relaxed);
-
         const CGEventMask mask =
             CGEventMaskBit(kCGEventKeyDown) |
             CGEventMaskBit(kCGEventKeyUp) |
@@ -404,19 +440,13 @@ struct MacOSInputBackend::Impl {
                                          mask,
                                          &Impl::cg_tap_callback,
                                          this));
-        if (!event_tap) {
-            std::lock_guard<std::mutex> lock(start_mutex);
-            start_ok = false;
-            start_err = "CGEventTapCreate failed (grant Input Monitoring permission in System Settings)";
-            ready = true;
-            start_cv.notify_one();
-            run_loop.reset();
-            return;
+        if (event_tap) {
+            tap_source.reset(CFMachPortCreateRunLoopSource(kCFAllocatorDefault, event_tap.get(), 0));
+            if (tap_source) {
+                CFRunLoopAddSource(run_loop.get(), tap_source.get(), kCFRunLoopCommonModes);
+            }
+            CGEventTapEnable(event_tap.get(), true);
         }
-
-        tap_source.reset(CFMachPortCreateRunLoopSource(kCFAllocatorDefault, event_tap.get(), 0));
-        CFRunLoopAddSource(run_loop.get(), tap_source.get(), kCFRunLoopCommonModes);
-        CGEventTapEnable(event_tap.get(), true);
 
         // Supplementary IOHIDManager on the exact same CFRunLoop (never seize devices)
         hid_manager.reset(IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone));
@@ -445,6 +475,88 @@ struct MacOSInputBackend::Impl {
                 hid_manager.get(), run_loop.get(), kCFRunLoopCommonModes);
             (void)IOHIDManagerOpen(hid_manager.get(), kIOHIDOptionsTypeNone);
         }
+    }
+
+    static void secure_timer_callback(CFRunLoopTimerRef /*timer*/, void* info) {
+        auto* self = static_cast<Impl*>(info);
+        if (!self) {
+            return;
+        }
+        const bool active = IsSecureEventInputEnabled();
+        const bool prev = self->secure_input_active.exchange(active, std::memory_order_relaxed);
+        if (!prev && active) {
+            self->last_flags = 0;
+            self->hid_states.fill(HidKeyState{});
+        }
+
+        // Poll Input Monitoring grants every 2.0s (4 * 0.5s) for zero-restart recovery.
+        ++self->poll_ticks;
+        if ((self->poll_ticks % 4u) == 0u) {
+            const bool cur_cg = CGPreflightListenEventAccess();
+            const bool cur_hid =
+                (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted);
+            const bool gained_access =
+                (cur_cg && !self->event_tap) ||
+                (!self->last_cg_granted && cur_cg) ||
+                (!self->last_hid_granted && cur_hid);
+            const bool lost_cg = self->last_cg_granted && !cur_cg;
+
+            if (gained_access) {
+                self->detach_taps();
+                self->attach_taps();
+            } else if (lost_cg) {
+                self->detach_taps();
+            }
+
+            if (cur_cg != self->last_cg_granted || cur_hid != self->last_hid_granted) {
+                self->last_cg_granted = cur_cg;
+                self->last_hid_granted = cur_hid;
+                self->notify_permissions_changed(cur_cg, cur_hid, active);
+            }
+        }
+    }
+
+    static void synthetic_source_callback(void* info) {
+        auto* self = static_cast<Impl*>(info);
+        if (!self) {
+            return;
+        }
+        std::vector<KeyEvent> batch;
+        {
+            std::lock_guard<std::mutex> lock(self->synthetic_mutex);
+            batch.swap(self->synthetic_queue);
+        }
+        for (const auto& ev : batch) {
+            self->emit(ev);
+        }
+    }
+
+    static void recover_source_callback(void* info) {
+        auto* self = static_cast<Impl*>(info);
+        if (!self) {
+            return;
+        }
+        self->last_flags = 0;
+        self->hid_states.fill(HidKeyState{});
+        if (self->event_tap) {
+            CGEventTapEnable(self->event_tap.get(), true);
+        } else if (CGPreflightListenEventAccess()) {
+            self->detach_taps();
+            self->attach_taps();
+        }
+    }
+
+    void run_loop_thread() {
+        pthread_setname_np("com.kcenon.typewriterd.input");
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+        run_loop.reset(CFRunLoopGetCurrent(), true);
+        secure_input_active.store(IsSecureEventInputEnabled(), std::memory_order_relaxed);
+        last_cg_granted = CGPreflightListenEventAccess();
+        last_hid_granted =
+            (IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted);
+
+        attach_taps();
 
         CFRunLoopTimerContext timer_ctx{};
         timer_ctx.info = this;
@@ -499,21 +611,7 @@ struct MacOSInputBackend::Impl {
             CFRunLoopTimerInvalidate(secure_timer.get());
             secure_timer.reset();
         }
-        if (hid_manager) {
-            IOHIDManagerUnscheduleFromRunLoop(
-                hid_manager.get(), run_loop.get(), kCFRunLoopCommonModes);
-            (void)IOHIDManagerClose(hid_manager.get(), kIOHIDOptionsTypeNone);
-            hid_manager.reset();
-        }
-        if (tap_source) {
-            CFRunLoopRemoveSource(run_loop.get(), tap_source.get(), kCFRunLoopCommonModes);
-            tap_source.reset();
-        }
-        if (event_tap) {
-            CGEventTapEnable(event_tap.get(), false);
-            CFMachPortInvalidate(event_tap.get());
-            event_tap.reset();
-        }
+        detach_taps();
         run_loop.reset();
     }
 };
@@ -610,15 +708,58 @@ uint64_t MacOSInputBackend::tap_timeout_count() const noexcept {
 }
 
 void MacOSInputBackend::set_toggle_hotkey_enabled(bool enabled) noexcept {
-    if (impl_) {
-        impl_->toggle_hotkey_enabled.store(enabled, std::memory_order_relaxed);
+    if (!impl_) {
+        return;
     }
+    uint64_t packed = 0;
+    {
+        std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
+        impl_->toggle_enabled_cfg = enabled;
+        packed = pack_hotkey_bits(enabled, impl_->toggle_spec_cfg);
+    }
+    impl_->toggle_hotkey_packed_.store(packed, std::memory_order_relaxed);
+}
+
+void MacOSInputBackend::set_toggle_hotkey_spec(bool enabled, const HotkeySpec& spec) noexcept {
+    if (!impl_) {
+        return;
+    }
+    uint64_t packed = 0;
+    {
+        std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
+        impl_->toggle_enabled_cfg = enabled;
+        impl_->toggle_spec_cfg = spec;
+        packed = pack_hotkey_bits(enabled, spec);
+    }
+    impl_->toggle_hotkey_packed_.store(packed, std::memory_order_relaxed);
 }
 
 void MacOSInputBackend::set_toggle_hotkey_callback(HotkeyCallback cb) {
     if (impl_) {
         std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
         impl_->hotkey_callback = std::move(cb);
+    }
+}
+
+void MacOSInputBackend::set_next_pack_hotkey_spec(const HotkeySpec& spec) noexcept {
+    if (!impl_) {
+        return;
+    }
+    const uint64_t packed = pack_hotkey_bits(spec.valid(), spec);
+    impl_->next_pack_hotkey_packed_.store(packed, std::memory_order_relaxed);
+}
+
+void MacOSInputBackend::set_next_pack_hotkey_callback(HotkeyCallback cb) {
+    if (impl_) {
+        std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
+        impl_->next_pack_callback = std::move(cb);
+    }
+}
+
+void MacOSInputBackend::set_permissions_changed_callback(PermissionsChangedCallback cb) {
+    if (impl_) {
+        std::lock_guard<std::mutex> lock(impl_->hotkey_mutex);
+        impl_->permissions_callback = std::move(cb);
     }
 }
 

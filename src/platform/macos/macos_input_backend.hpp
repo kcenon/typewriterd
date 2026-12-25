@@ -1,5 +1,6 @@
 #pragma once
 
+#include "typewriter/core/hotkey.hpp"
 #include "typewriter/platform/i_input_backend.hpp"
 
 #include <functional>
@@ -10,6 +11,7 @@ namespace typewriter::macos {
 class MacOSInputBackend final : public IInputBackend {
 public:
     using HotkeyCallback = std::function<void()>;
+    using PermissionsChangedCallback = std::function<void(const PermissionStatus&)>;
 
     MacOSInputBackend();
     ~MacOSInputBackend() override;
@@ -23,7 +25,13 @@ public:
     void recover_after_wake() override;
 
     void set_toggle_hotkey_enabled(bool enabled) noexcept;
+    void set_toggle_hotkey_spec(bool enabled, const HotkeySpec& spec) noexcept;
     void set_toggle_hotkey_callback(HotkeyCallback cb);
+
+    void set_next_pack_hotkey_spec(const HotkeySpec& spec) noexcept;
+    void set_next_pack_hotkey_callback(HotkeyCallback cb);
+
+    void set_permissions_changed_callback(PermissionsChangedCallback cb);
 
     [[nodiscard]] PermissionStatus check_permissions() const override;
     [[nodiscard]] bool is_secure_input_active() const noexcept override;

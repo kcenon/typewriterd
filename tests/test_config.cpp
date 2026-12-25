@@ -46,6 +46,12 @@ TEST_CASE("Config save load and clamping") {
     cfg.mute_on_builtin_speaker = true;
     cfg.mute_on_mic_active = true;
     cfg.toggle_hotkey_enabled = false;
+    cfg.toggle_hotkey = "Ctrl + Shift + K";
+    cfg.next_pack_hotkey = "Opt+Cmd+N";
+    cfg.low_cut_enabled = true;
+    cfg.remember_device_profiles = false;
+    cfg.show_session_stats = false;
+    cfg.device_profiles["BuiltinSpeakerUID"] = typewriter::DeviceAudioProfile{2.0f, -1.0f, true};
     cfg.app_rules["us.zoom.xos"] = "mute";
     cfg.app_rules["com.apple.*"] = "topre";
     cfg.app_rules["com.apple.Terminal"] = "buckling";
@@ -66,6 +72,15 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(loaded.mute_on_builtin_speaker == true);
     REQUIRE(loaded.mute_on_mic_active == true);
     REQUIRE(loaded.toggle_hotkey_enabled == false);
+    REQUIRE(loaded.toggle_hotkey == "ctrl+shift+k");
+    REQUIRE(loaded.next_pack_hotkey == "opt+cmd+n");
+    REQUIRE(loaded.low_cut_enabled == true);
+    REQUIRE(loaded.remember_device_profiles == false);
+    REQUIRE(loaded.show_session_stats == false);
+    REQUIRE(loaded.device_profiles.count("BuiltinSpeakerUID") == 1);
+    REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].volume - 1.0f) < 1e-6f);
+    REQUIRE(std::abs(loaded.device_profiles["BuiltinSpeakerUID"].room_resonance - 0.0f) < 1e-6f);
+    REQUIRE(loaded.device_profiles["BuiltinSpeakerUID"].low_cut_enabled == true);
     REQUIRE(loaded.margin_bell_mode == typewriter::MarginBellMode::OnReturn);
     REQUIRE(loaded.margin_bell_column == 240u);
     REQUIRE(loaded.idle_timeout_ms == 2500u);

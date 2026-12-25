@@ -1,5 +1,6 @@
 #include "typewriter/core/config.hpp"
 
+#include "typewriter/core/hotkey.hpp"
 #include "typewriter/core/json.hpp"
 
 #include <algorithm>
@@ -35,6 +36,30 @@ void clamp_config(Config& cfg) noexcept {
     }
     if (cfg.packs_dir.empty()) {
         cfg.packs_dir = default_packs_dir().string();
+    }
+
+    HotkeySpec parsed_toggle{};
+    if (!parse_hotkey(cfg.toggle_hotkey, parsed_toggle) || parsed_toggle.empty()) {
+        cfg.toggle_hotkey = cfg.toggle_hotkey_enabled ? std::string("ctrl+opt+cmd+m") : std::string();
+    } else {
+        cfg.toggle_hotkey = format_hotkey(parsed_toggle);
+    }
+
+    HotkeySpec parsed_next{};
+    if (!parse_hotkey(cfg.next_pack_hotkey, parsed_next) || parsed_next.empty()) {
+        cfg.next_pack_hotkey.clear();
+    } else {
+        cfg.next_pack_hotkey = format_hotkey(parsed_next);
+    }
+
+    for (auto it = cfg.device_profiles.begin(); it != cfg.device_profiles.end();) {
+        if (it->first.empty()) {
+            it = cfg.device_profiles.erase(it);
+        } else {
+            it->second.volume = std::clamp(it->second.volume, 0.0f, 1.0f);
+            it->second.room_resonance = std::clamp(it->second.room_resonance, 0.0f, 1.0f);
+            ++it;
+        }
     }
 }
 
@@ -135,10 +160,15 @@ bool load_config_file(const std::filesystem::path& path,
     read_num("stereo_pan_strength", out.stereo_pan_strength);
     read_num("velocity_dynamics", out.velocity_dynamics);
     read_num("room_resonance", out.room_resonance);
+    read_bool("low_cut_enabled", out.low_cut_enabled);
     read_bool("normalize_packs", out.normalize_packs);
     read_bool("mute_on_builtin_speaker", out.mute_on_builtin_speaker);
     read_bool("mute_on_mic_active", out.mute_on_mic_active);
     read_bool("toggle_hotkey_enabled", out.toggle_hotkey_enabled);
+    read_str("toggle_hotkey", out.toggle_hotkey);
+    read_str("next_pack_hotkey", out.next_pack_hotkey);
+    read_bool("remember_device_profiles", out.remember_device_profiles);
+    read_bool("show_session_stats", out.show_session_stats);
     read_num("margin_bell_column", out.margin_bell_column);
     read_num("idle_timeout_ms", out.idle_timeout_ms);
     read_num("preferred_buffer_frames", out.preferred_buffer_frames);
@@ -148,6 +178,26 @@ bool load_config_file(const std::filesystem::path& path,
             if (!k.empty() && v.as_string() && !v.as_string()->empty()) {
                 out.app_rules[k] = *v.as_string();
             }
+        }
+    }
+
+    if (const auto* profs_val = root.find("device_profiles"); profs_val && profs_val->as_object()) {
+        for (const auto& [uid, v] : *profs_val->as_object()) {
+            const auto* po = v.as_object();
+            if (uid.empty() || !po) {
+                continue;
+            }
+            DeviceAudioProfile prof{};
+            if (const auto it = po->find("volume"); it != po->end() && it->second.as_number()) {
+                prof.volume = static_cast<float>(*it->second.as_number());
+            }
+            if (const auto it = po->find("room_resonance"); it != po->end() && it->second.as_number()) {
+                prof.room_resonance = static_cast<float>(*it->second.as_number());
+            }
+            if (const auto it = po->find("low_cut_enabled"); it != po->end() && it->second.as_bool()) {
+                prof.low_cut_enabled = *it->second.as_bool();
+            }
+            out.device_profiles[uid] = prof;
         }
     }
 
@@ -192,10 +242,15 @@ bool save_config_file(const std::filesystem::path& path,
     obj.emplace("stereo_pan_strength", static_cast<double>(normalized.stereo_pan_strength));
     obj.emplace("velocity_dynamics", static_cast<double>(normalized.velocity_dynamics));
     obj.emplace("room_resonance", static_cast<double>(normalized.room_resonance));
+    obj.emplace("low_cut_enabled", normalized.low_cut_enabled);
     obj.emplace("normalize_packs", normalized.normalize_packs);
     obj.emplace("mute_on_builtin_speaker", normalized.mute_on_builtin_speaker);
     obj.emplace("mute_on_mic_active", normalized.mute_on_mic_active);
     obj.emplace("toggle_hotkey_enabled", normalized.toggle_hotkey_enabled);
+    obj.emplace("toggle_hotkey", normalized.toggle_hotkey);
+    obj.emplace("next_pack_hotkey", normalized.next_pack_hotkey);
+    obj.emplace("remember_device_profiles", normalized.remember_device_profiles);
+    obj.emplace("show_session_stats", normalized.show_session_stats);
     obj.emplace("margin_bell_mode", std::string(to_string(normalized.margin_bell_mode)));
     obj.emplace("margin_bell_column", normalized.margin_bell_column);
     obj.emplace("idle_timeout_ms", normalized.idle_timeout_ms);
@@ -208,6 +263,19 @@ bool save_config_file(const std::filesystem::path& path,
         }
     }
     obj.emplace("app_rules", JsonValue(std::move(rules_obj)));
+
+    JsonValue::Object profs_obj;
+    for (const auto& [uid, prof] : normalized.device_profiles) {
+        if (uid.empty()) {
+            continue;
+        }
+        JsonValue::Object p_obj;
+        p_obj.emplace("volume", static_cast<double>(prof.volume));
+        p_obj.emplace("room_resonance", static_cast<double>(prof.room_resonance));
+        p_obj.emplace("low_cut_enabled", prof.low_cut_enabled);
+        profs_obj.emplace(uid, JsonValue(std::move(p_obj)));
+    }
+    obj.emplace("device_profiles", JsonValue(std::move(profs_obj)));
 
     std::ofstream out(path, std::ios::trunc);
     if (!out.is_open()) {

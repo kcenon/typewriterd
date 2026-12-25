@@ -10,15 +10,15 @@ Prebuilt packages on the [GitHub Releases](https://github.com/kcenon/typewriterd
 
 | Artifact | Contents | Notes |
 | --- | --- | --- |
-| `TypewriterDaemon-0.2.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
-| `TypewriterDaemon-0.2.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
-| `TypewriterDaemon-0.2.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
+| `TypewriterDaemon-0.3.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
+| `TypewriterDaemon-0.3.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
+| `TypewriterDaemon-0.3.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
 | `SHA256SUMS.txt` | Checksums for `.dmg`, `.pkg`, and `.zip` | Verify with `shasum -a 256 -c SHA256SUMS.txt` |
 
-A Homebrew Cask manifest template is also provided at [`packaging/homebrew/typewriterdaemon.rb`](../packaging/homebrew/typewriterdaemon.rb) (updated from release checksums via `./scripts/generate-homebrew-cask.sh`):
+Install via the public Homebrew Tap (or from [`packaging/homebrew/typewriterdaemon.rb`](../packaging/homebrew/typewriterdaemon.rb) locally):
 
 ```bash
-brew install --cask ./packaging/homebrew/typewriterdaemon.rb
+brew install --cask kcenon/tap/typewriterdaemon
 ```
 
 ### Quarantine Note for Unsigned Open-Source Builds
@@ -41,7 +41,7 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 
 1. Launch `/Applications/TypewriterDaemon.app`.
 2. Click the keycap icon in the top macOS menu bar and choose **Grant Input Monitoring Permission...** (or open **System Settings > Privacy & Security > Input Monitoring**).
-3. Enable the toggle for **TypewriterDaemon**.
+3. Enable the toggle for **TypewriterDaemon**. No restart is required: the running daemon polls every 2 seconds and attaches `CGEventTap` + `IOHIDManager` listeners automatically once access is granted.
 4. Confirm both listeners report `granted`:
 
 ```bash
@@ -61,13 +61,15 @@ Menu bar and Preferences UI strings localize automatically into **English** or *
 
 | Menu Item | Action |
 | --- | --- |
-| Status Header | Displays version (`0.2.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Muted (Built-in Speaker)`, `Muted (Mic Active)`, `Muted (App Rule)`, `Input Monitoring Required`, or `Disabled`) |
-| **Pause Sound** / **Resume Sound** (`Ctrl+Opt+Cmd+M`) | Manually toggles playback and flushes active voices without overwriting automatic Smart Auto-Mute state |
+| Status Header | Displays version (`0.3.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Muted (Built-in Speaker)`, `Muted (Mic Active)`, `Muted (App Rule)`, `Input Monitoring Required`, or `Disabled`) |
+| Session Stats Row | Optional 1-line summary (`Today: N keys (W WPM)`) synced live in memory when `show_session_stats` is enabled |
+| **Pause Sound** / **Resume Sound** | Manually toggles playback and flushes active voices without overwriting automatic Smart Auto-Mute state; displays your configured `toggle_hotkey` |
 | Inline **Volume** Slider | Smoothly adjusts master volume (`0%..100%`) directly inside the open menu without closing it |
 | **Sound Pack >** | Hot-swaps between `buckling`, `buckling-dsp`, `typewriter`, `topre`, `linear`, `mx-blue`, and custom packs in `~/.config/typewriterd/packs/` |
-| **Smart Auto-Mute >** | Toggles **Mute on Built-in Speaker**, **Mute When Mic Active**, **Global Mute Hotkey (`Ctrl+Opt+Cmd+M`)**, and displays the frontmost bundle ID |
+| **Low-Cut (~140 Hz) & Device Status** | Toggleable ~140 Hz desk-rumble HPF inside Smart Auto-Mute alongside active output device name and frontmost bundle ID |
+| **Smart Auto-Mute >** | Toggles **Mute on Built-in Speaker**, **Mute When Mic Active**, **Global Mute Hotkey**, **~140 Hz Low-Cut**, and **Remember Per-Device Profiles** (external keyboards are never auto-muted) |
 | **Test Sound >** | Triggers synthetic **Normal Key**, **Spacebar**, or **Return** sounds for device verification |
-| **Preferences...** (`Cmd+,`) | Opens the native AppKit Preferences window for sliders (Volume, Key-Up Gain, Auto-Repeat Hz, Stereo Pan, Velocity Dynamics, Room Resonance), Margin Bell, Auto-Idle, Pack Normalization, Smart Auto-Mute toggles, Packs Folder shortcut, and Update Check |
+| **Preferences...** (`Cmd+,`) | Opens the 3-tab AppKit Preferences window: **Audio & Device** (sliders, Low-Cut, Margin Bell, Auto-Idle, Pack Normalization, Per-Device Profiles), **Automation & Hotkeys** (Smart Auto-Mute toggles, GUI App Rules Editor, interactive Hotkey Recorder for Toggle & Next Pack), and **Stats & Updates** (live Session Stats, Reset, Launch at Login, Packs Folder, Update Check) |
 | **Launch at Login** | Toggles GUI login auto-start using `SMAppService` (macOS 13+) |
 | **Input Monitoring Settings...** | Opens macOS Privacy & Security Input Monitoring settings |
 | **Reload Configuration** | Re-reads `~/.config/typewriterd/config.json` and reloads the active sound pack (manual edits also hot-reload automatically within ~250 ms) |
@@ -81,10 +83,16 @@ Pass `--no-menubar` to launch `typewriterd` headlessly without adding a status b
 ```bash
 typewriterctl status               # Human-readable daemon, context, audio, permission, and stats report
 typewriterctl --json status        # Machine-readable JSON output
+typewriterctl stats [--reset]      # Print or reset memory-only session keystroke/WPM statistics
 typewriterctl pause | resume | toggle
 typewriterctl volume 80            # Master volume 0..100
 typewriterctl pack topre           # Switch pack: buckling, buckling-dsp, typewriter, topre, linear, mx-blue, or custom name
 typewriterctl packs                # List all available built-in and custom packs
+typewriterctl set low_cut_enabled on
+typewriterctl set remember_device_profiles on
+typewriterctl set toggle_hotkey ctrl+opt+cmd+k
+typewriterctl set next_pack_hotkey ctrl+opt+cmd+p
+typewriterctl set show_session_stats on
 typewriterctl set mute_on_builtin_speaker on
 typewriterctl set mute_on_mic_active on
 typewriterctl set room_resonance 0.20
@@ -136,7 +144,14 @@ To unload the `LaunchAgent` and remove user-installed binaries cleanly (preservi
 
 ### Persistent Local Code Signing & Release Packaging
 
-Signing with a stable Keychain code-signing certificate prevents macOS Input Monitoring TCC prompts from invalidating across rebuilds:
+Signing with a stable Keychain code-signing certificate prevents macOS Input Monitoring TCC prompts from invalidating across rebuilds. Generate and trust a local `"TypewriterDaemon Local"` certificate in one command:
+
+```bash
+./scripts/setup-local-signing.sh
+./scripts/install-agent.sh
+```
+
+For universal release packaging with an explicit signing identity:
 
 ```bash
 SIGN_IDENTITY="Your Signing Cert" ./scripts/package-release.sh --arch universal
