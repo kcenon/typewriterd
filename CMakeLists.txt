@@ -47,6 +47,34 @@ target_link_libraries(typewriter_core PUBLIC
     typewriter_build_options
 )
 
+add_library(typewriter_platform_macos STATIC
+    src/platform/macos/macos_audio_backend.mm
+    src/platform/macos/macos_audio_decoder.mm
+)
+
+set_source_files_properties(
+    src/platform/macos/macos_audio_backend.mm
+    src/platform/macos/macos_audio_decoder.mm
+    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+)
+
+target_include_directories(typewriter_platform_macos PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(typewriter_platform_macos PUBLIC
+    typewriter_core
+    "-framework CoreGraphics"
+    "-framework ApplicationServices"
+    "-framework IOKit"
+    "-framework AudioToolbox"
+    "-framework CoreAudio"
+    "-framework Carbon"
+    "-framework Foundation"
+    "-framework AppKit"
+)
+
 add_executable(typewriterd
     src/daemon/main.mm
 )
@@ -87,11 +115,7 @@ add_custom_command(TARGET typewriterd POST_BUILD
 )
 
 target_link_libraries(typewriterd PRIVATE
-    typewriter_core
-    "-framework CoreGraphics"
-    "-framework IOKit"
-    "-framework Carbon"
-    "-framework Foundation"
+    typewriter_platform_macos
 )
 
 add_executable(typewriterctl
