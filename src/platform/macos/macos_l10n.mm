@@ -5,10 +5,10 @@
 namespace typewriter::macos {
 
 bool is_korean_locale() {
-    static const bool cached = []() {
+    static const bool cached = []() -> bool {
         NSArray<NSString*>* langs = [NSLocale preferredLanguages];
         if (langs.count > 0 && langs[0] != nil) {
-            return [langs[0] hasPrefix:@"ko"];
+            return [langs[0] hasPrefix:@"ko"] == YES;
         }
         return false;
     }();
