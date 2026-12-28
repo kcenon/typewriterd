@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 540" width="1440" height="540" role="img" aria-label="Cross-platform 3-step onboarding flow for macOS and Windows">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+      .canvas-bg { fill: #0D1117; }
+      .card-bg { fill: #161B22; }
+      .sub-bg { fill: #1E2530; }
+      .hi-bg { fill: #232B38; }
+      .term-bg { fill: #0D1117; }
+      .plot-bg { fill: #0B0F14; }
+      .stroke-border { stroke: #30363D; }
+      .stroke-bright { stroke: #484F58; }
+      .txt-primary { fill: #F4EFE4; }
+      .txt-secondary { fill: #B1BAC4; }
+      .txt-muted { fill: #8B949E; }
+      .fill-amber { fill: #FF9E44; }
+      .fill-teal { fill: #39D2C0; }
+      .fill-blue { fill: #79C0FF; }
+      .fill-purple { fill: #D2A8FF; }
+      .fill-green { fill: #56D364; }
+      .stroke-amber { stroke: #FF9E44; }
+      .stroke-teal { stroke: #39D2C0; }
+      .stroke-blue { stroke: #79C0FF; }
+      .stroke-purple { stroke: #D2A8FF; }
+      .stroke-green { stroke: #56D364; }
+      .badge-amber { fill: #FF9E44; fill-opacity: 0.14; stroke: #FF9E44; stroke-opacity: 0.55; }
+      .badge-teal { fill: #39D2C0; fill-opacity: 0.14; stroke: #39D2C0; stroke-opacity: 0.55; }
+      .badge-blue { fill: #79C0FF; fill-opacity: 0.14; stroke: #79C0FF; stroke-opacity: 0.55; }
+      .badge-purple { fill: #D2A8FF; fill-opacity: 0.14; stroke: #D2A8FF; stroke-opacity: 0.55; }
+      .badge-green { fill: #56D364; fill-opacity: 0.14; stroke: #56D364; stroke-opacity: 0.55; }
+      .grid-line { stroke: #30363D; stroke-opacity: 0.25; }
+      .plot-grid { stroke: #30363D; stroke-opacity: 0.45; }
+      .plot-zero { stroke: #484F58; stroke-opacity: 0.9; }
+      @media (prefers-color-scheme: light) {
+        .canvas-bg { fill: #F6F8FA; }
+        .card-bg { fill: #FFFFFF; }
+        .sub-bg { fill: #F3F6FA; }
+        .hi-bg { fill: #FFF8F0; }
+        .term-bg { fill: #F0F3F7; }
+        .plot-bg { fill: #F8FAFC; }
+        .stroke-border { stroke: #D0D7DE; }
+        .stroke-bright { stroke: #8C959F; }
+        .txt-primary { fill: #1F2328; }
+        .txt-secondary { fill: #424A53; }
+        .txt-muted { fill: #656D76; }
+        .fill-amber { fill: #B35900; }
+        .fill-teal { fill: #0E7C7B; }
+        .fill-blue { fill: #0969DA; }
+        .fill-purple { fill: #8250DF; }
+        .fill-green { fill: #1A7F37; }
+        .stroke-amber { stroke: #C25E00; }
+        .stroke-teal { stroke: #0E7C7B; }
+        .stroke-blue { stroke: #0969DA; }
+        .stroke-purple { stroke: #8250DF; }
+        .stroke-green { stroke: #1A7F37; }
+        .badge-amber { fill: #FF9E44; fill-opacity: 0.16; stroke: #C25E00; stroke-opacity: 0.50; }
+        .badge-teal { fill: #39D2C0; fill-opacity: 0.16; stroke: #0E7C7B; stroke-opacity: 0.50; }
+        .badge-blue { fill: #79C0FF; fill-opacity: 0.18; stroke: #0969DA; stroke-opacity: 0.48; }
+        .badge-purple { fill: #D2A8FF; fill-opacity: 0.18; stroke: #8250DF; stroke-opacity: 0.48; }
+        .badge-green { fill: #56D364; fill-opacity: 0.16; stroke: #1A7F37; stroke-opacity: 0.48; }
+        .grid-line { stroke: #D0D7DE; stroke-opacity: 0.45; }
+        .plot-grid { stroke: #D0D7DE; stroke-opacity: 0.70; }
+        .plot-zero { stroke: #8C959F; stroke-opacity: 0.90; }
+      }
+    </style>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.22"/>
+    </filter>
+    
+  </defs>
+  <rect class="canvas-bg" x="0" y="0" width="1440" height="540" rx="18" fill="#0D1117"/>
+  <text class="sans txt-primary" x="48" y="54" font-size="28" font-weight="700" fill="#F4EFE4">Cross-Platform 3-Step Onboarding Flow (macOS 13+ &amp; Windows 10/11 x64)</text>
+  <text class="sans txt-muted" x="48" y="82" font-size="15" fill="#8B949E">Native release packages, OS security boundaries, and persistent background operation with typewriterctl.</text>
+  <rect class="card-bg stroke-amber" x="48.0" y="112.0" width="414.0" height="392.0" rx="16" fill="#161B22" stroke="#FF9E44" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-amber" x="68.0" y="130.0" width="77.0" height="26.0" rx="13.0" fill="#FF9E44" fill-opacity="0.14" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-amber" x="81.0" y="147.7" font-size="11.5" font-weight="600" fill="#FF9E44">STEP 01</text>
+  </g>
+  <text class="sans txt-primary" x="68.0" y="188.0" font-size="21" font-weight="700" fill="#F4EFE4">Install Native Release</text>
+  <text class="sans txt-secondary" x="68.0" y="221.0" font-size="12.5" font-weight="600" fill="#B1BAC4">macOS (Homebrew Cask / DMG / PKG)</text>
+  <rect class="term-bg stroke-border" x="68.0" y="230.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-amber" x="78.0" y="250.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#FF9E44"><tspan x="78.0" dy="0">brew install --cask kcenon/tap/typewriterdaemon</tspan><tspan x="78.0" dy="19.0">xattr -dr com.apple.quarantine \</tspan><tspan x="78.0" dy="19.0">  /Applications/TypewriterDaemon.app</tspan></text>
+  <text class="sans txt-secondary" x="68.0" y="339.0" font-size="12.5" font-weight="600" fill="#B1BAC4">Windows (Setup EXE / WinGet / ZIP)</text>
+  <rect class="term-bg stroke-border" x="68.0" y="348.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-blue" x="78.0" y="368.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#79C0FF"><tspan x="78.0" dy="0">.\TypewriterDaemon-0.5.0-windows-x64-setup.exe</tspan><tspan x="78.0" dy="19.0"># Or via WinGet / silent: --silent</tspan><tspan x="78.0" dy="19.0">winget install kcenon.TypewriterDaemon</tspan></text>
+  <text class="sans txt-muted" x="68.0" y="458.0" font-size="11.8" fill="#8B949E">Bundles 64 IBM Model M WAVs + 15 zero-dependency MIT DSP synths.</text>
+  <text class="sans txt-muted" x="68.0" y="478.0" font-size="11.5" fill="#8B949E">Verify checksums with shasum -a 256 (macOS) or Get-FileHash (Win).</text>
+  <g>
+    <line class="stroke-bright" x1="470.0" y1="308.0" x2="498.5" y2="308.0" stroke="#484F58" stroke-width="3.0" stroke-linecap="round"/>
+    <polygon class="txt-muted" points="505.0,308.0 496.0,312.3 496.0,303.7" fill="#484F58"/>
+  </g>
+  <rect class="card-bg stroke-teal" x="513.0" y="112.0" width="414.0" height="392.0" rx="16" fill="#161B22" stroke="#39D2C0" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-teal" x="533.0" y="130.0" width="77.0" height="26.0" rx="13.0" fill="#39D2C0" fill-opacity="0.14" stroke="#39D2C0" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-teal" x="546.0" y="147.7" font-size="11.5" font-weight="600" fill="#39D2C0">STEP 02</text>
+  </g>
+  <text class="sans txt-primary" x="533.0" y="188.0" font-size="21" font-weight="700" fill="#F4EFE4">Permissions &amp; Security</text>
+  <text class="sans txt-secondary" x="533.0" y="221.0" font-size="12.5" font-weight="600" fill="#B1BAC4">macOS: Input Monitoring TCC (2s auto-attach)</text>
+  <rect class="term-bg stroke-border" x="533.0" y="230.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-teal" x="543.0" y="250.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#39D2C0"><tspan x="543.0" dy="0">System Settings &gt; Privacy &gt; Input Monitoring</tspan><tspan x="543.0" dy="19.0">typewriterd --check-permissions</tspan><tspan x="543.0" dy="19.0"># Expected: CG=granted HID=granted</tspan></text>
+  <text class="sans txt-secondary" x="533.0" y="339.0" font-size="12.5" font-weight="600" fill="#B1BAC4">Windows: Zero-Admin Passive RawInput</text>
+  <rect class="term-bg stroke-border" x="533.0" y="348.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-blue" x="543.0" y="368.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#79C0FF"><tspan x="543.0" dy="0">No admin rights or OS privacy toggles required</tspan><tspan x="543.0" dy="19.0">typewriterd.exe --check-permissions</tspan><tspan x="543.0" dy="19.0"># Expected: input_monitoring_raw_input=granted</tspan></text>
+  <text class="sans txt-muted" x="533.0" y="458.0" font-size="11.8" fill="#8B949E">Auto-pauses on Secure Input (macOS) &amp; Secure Desktop / UIPI (Win).</text>
+  <text class="sans txt-muted" x="533.0" y="478.0" font-size="11.5" fill="#8B949E">External physical keyboards are never auto-muted on either OS.</text>
+  <g>
+    <line class="stroke-bright" x1="935.0" y1="308.0" x2="963.5" y2="308.0" stroke="#484F58" stroke-width="3.0" stroke-linecap="round"/>
+    <polygon class="txt-muted" points="970.0,308.0 961.0,312.3 961.0,303.7" fill="#484F58"/>
+  </g>
+  <rect class="card-bg stroke-green" x="978.0" y="112.0" width="414.0" height="392.0" rx="16" fill="#161B22" stroke="#56D364" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-green" x="998.0" y="130.0" width="77.0" height="26.0" rx="13.0" fill="#56D364" fill-opacity="0.14" stroke="#56D364" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-green" x="1011.0" y="147.7" font-size="11.5" font-weight="600" fill="#56D364">STEP 03</text>
+  </g>
+  <text class="sans txt-primary" x="998.0" y="188.0" font-size="21" font-weight="700" fill="#F4EFE4">Type Anywhere &amp; Control</text>
+  <text class="sans txt-secondary" x="998.0" y="221.0" font-size="12.5" font-weight="600" fill="#B1BAC4">Desktop Controls &amp; Launch at Login</text>
+  <rect class="term-bg stroke-border" x="998.0" y="230.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-green" x="1008.0" y="250.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#56D364"><tspan x="1008.0" dy="0">macOS: Menu Bar + SMAppService + Cmd+,</tspan><tspan x="1008.0" dy="19.0">Win:   Tray (L-click Vol / R-click Menu) + Run</tspan><tspan x="1008.0" dy="19.0">Hotkeys: ^Opt+Cmd+M (Mac) / Ctrl+Alt+Shift+M</tspan></text>
+  <text class="sans txt-secondary" x="998.0" y="339.0" font-size="12.5" font-weight="600" fill="#B1BAC4">Unified CLI (AF_UNIX &amp; Named Pipe IPC)</text>
+  <rect class="term-bg stroke-border" x="998.0" y="348.0" width="374.0" height="76" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-blue" x="1008.0" y="368.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#79C0FF"><tspan x="1008.0" dy="0">typewriterctl status | stats</tspan><tspan x="1008.0" dy="19.0">typewriterctl pack holy-panda | volume 80</tspan><tspan x="1008.0" dy="19.0">typewriterctl test preview</tspan></text>
+  <text class="sans txt-muted" x="998.0" y="458.0" font-size="11.8" fill="#8B949E">Near-zero idle CPU via automatic CoreAudio / WASAPI stream suspend.</text>
+  <text class="sans txt-muted" x="998.0" y="478.0" font-size="11.5" fill="#8B949E">Config hot-reloads in ~250 ms across ~/.config &amp; %APPDATA%.</text>
+</svg>

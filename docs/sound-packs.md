@@ -2,7 +2,7 @@
 
 `typewriterd` supports recorded acoustic packs (defaulting to authentic IBM Model M buckling spring samples), fifteen zero-dependency MIT built-in physical synthesis presets (with clean-room per-mode decay modal synthesis and zero bundled third-party audio samples), automatic peak loudness normalization, Mechvibes/Bucklespring pack importing, and user-created custom packs.
 
-![Measured Acoustic Waveforms](images/waveforms.png)
+![Measured Acoustic Waveforms](images/waveforms.svg)
 
 ## 1. Built-In & Standard Sound Packs
 

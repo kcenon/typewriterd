@@ -16,11 +16,11 @@ jobs:
       - name: Validate shell scripts
         run: bash -n scripts/*.sh packaging/macos/pkg-scripts/postinstall
 
-      - name: Validate ASCII and Markdown links
+      - name: Validate ASCII, SVG XML, and Markdown links
         run: |
           python3 -c '
-          import glob, os, re
-          files = ["README.md"] + sorted(glob.glob("docs/*.md")) + ["scripts/render-docs-images.swift"]
+          import glob, os, re, xml.etree.ElementTree as ET
+          files = ["README.md", "CHANGELOG.md", "scripts/render-docs-svg.py"] + sorted(glob.glob("docs/*.md")) + sorted(glob.glob("docs/images/*.svg"))
           files += sorted(glob.glob("include/**/*", recursive=True) + glob.glob("src/**/*", recursive=True) + glob.glob("tests/**/*", recursive=True) + glob.glob("scripts/*.ps1"))
           for fn in files:
               if not os.path.isfile(fn):
@@ -28,14 +28,19 @@ jobs:
               txt = open(fn, "r", encoding="utf-8").read()
               non_ascii = [(i+1, ch) for i, ch in enumerate(txt) if ord(ch) > 127]
               assert not non_ascii, f"Non-ASCII in {fn}: {non_ascii[:5]}"
+              if fn.endswith(".svg"):
+                  ET.parse(fn)
               if fn.endswith(".md"):
                   for m in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", txt):
                       t = m.group(1)
                       if t.startswith("http") or t.startswith("#"):
                           continue
-                      p = os.path.normpath(os.path.join(os.path.dirname(fn), t))
+                      target_path = t.split("#", 1)[0]
+                      if not target_path:
+                          continue
+                      p = os.path.normpath(os.path.join(os.path.dirname(fn), target_path))
                       assert os.path.exists(p), f"Broken link in {fn}: {t} -> {p}"
-          print("Docs, ASCII, and links OK")
+          print("Docs, SVGs, ASCII, and links OK")
           '
 
   detect-changes:

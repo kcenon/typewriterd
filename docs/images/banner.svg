@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-label="typewriterd cross-platform macOS and Windows audio daemon banner">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+      .canvas-bg { fill: #0D1117; }
+      .card-bg { fill: #161B22; }
+      .sub-bg { fill: #1E2530; }
+      .hi-bg { fill: #232B38; }
+      .term-bg { fill: #0D1117; }
+      .plot-bg { fill: #0B0F14; }
+      .stroke-border { stroke: #30363D; }
+      .stroke-bright { stroke: #484F58; }
+      .txt-primary { fill: #F4EFE4; }
+      .txt-secondary { fill: #B1BAC4; }
+      .txt-muted { fill: #8B949E; }
+      .fill-amber { fill: #FF9E44; }
+      .fill-teal { fill: #39D2C0; }
+      .fill-blue { fill: #79C0FF; }
+      .fill-purple { fill: #D2A8FF; }
+      .fill-green { fill: #56D364; }
+      .stroke-amber { stroke: #FF9E44; }
+      .stroke-teal { stroke: #39D2C0; }
+      .stroke-blue { stroke: #79C0FF; }
+      .stroke-purple { stroke: #D2A8FF; }
+      .stroke-green { stroke: #56D364; }
+      .badge-amber { fill: #FF9E44; fill-opacity: 0.14; stroke: #FF9E44; stroke-opacity: 0.55; }
+      .badge-teal { fill: #39D2C0; fill-opacity: 0.14; stroke: #39D2C0; stroke-opacity: 0.55; }
+      .badge-blue { fill: #79C0FF; fill-opacity: 0.14; stroke: #79C0FF; stroke-opacity: 0.55; }
+      .badge-purple { fill: #D2A8FF; fill-opacity: 0.14; stroke: #D2A8FF; stroke-opacity: 0.55; }
+      .badge-green { fill: #56D364; fill-opacity: 0.14; stroke: #56D364; stroke-opacity: 0.55; }
+      .grid-line { stroke: #30363D; stroke-opacity: 0.25; }
+      .plot-grid { stroke: #30363D; stroke-opacity: 0.45; }
+      .plot-zero { stroke: #484F58; stroke-opacity: 0.9; }
+      @media (prefers-color-scheme: light) {
+        .canvas-bg { fill: #F6F8FA; }
+        .card-bg { fill: #FFFFFF; }
+        .sub-bg { fill: #F3F6FA; }
+        .hi-bg { fill: #FFF8F0; }
+        .term-bg { fill: #F0F3F7; }
+        .plot-bg { fill: #F8FAFC; }
+        .stroke-border { stroke: #D0D7DE; }
+        .stroke-bright { stroke: #8C959F; }
+        .txt-primary { fill: #1F2328; }
+        .txt-secondary { fill: #424A53; }
+        .txt-muted { fill: #656D76; }
+        .fill-amber { fill: #B35900; }
+        .fill-teal { fill: #0E7C7B; }
+        .fill-blue { fill: #0969DA; }
+        .fill-purple { fill: #8250DF; }
+        .fill-green { fill: #1A7F37; }
+        .stroke-amber { stroke: #C25E00; }
+        .stroke-teal { stroke: #0E7C7B; }
+        .stroke-blue { stroke: #0969DA; }
+        .stroke-purple { stroke: #8250DF; }
+        .stroke-green { stroke: #1A7F37; }
+        .badge-amber { fill: #FF9E44; fill-opacity: 0.16; stroke: #C25E00; stroke-opacity: 0.50; }
+        .badge-teal { fill: #39D2C0; fill-opacity: 0.16; stroke: #0E7C7B; stroke-opacity: 0.50; }
+        .badge-blue { fill: #79C0FF; fill-opacity: 0.18; stroke: #0969DA; stroke-opacity: 0.48; }
+        .badge-purple { fill: #D2A8FF; fill-opacity: 0.18; stroke: #8250DF; stroke-opacity: 0.48; }
+        .badge-green { fill: #56D364; fill-opacity: 0.16; stroke: #1A7F37; stroke-opacity: 0.48; }
+        .grid-line { stroke: #D0D7DE; stroke-opacity: 0.45; }
+        .plot-grid { stroke: #D0D7DE; stroke-opacity: 0.70; }
+        .plot-zero { stroke: #8C959F; stroke-opacity: 0.90; }
+      }
+    </style>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.22"/>
+    </filter>
+    
+    <linearGradient id="bn_bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#323845"/>
+      <stop offset="52%" stop-color="#1E222B"/>
+      <stop offset="100%" stop-color="#12151B"/>
+    </linearGradient>
+    <radialGradient id="bn_glow" cx="69%" cy="30%" r="36%">
+      <stop offset="0%" stop-color="#FF9E44" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#FF9E44" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FF9E44" stop-opacity="0.0"/>
+    </radialGradient>
+    <linearGradient id="bn_skirt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D8D2C6"/>
+      <stop offset="55%" stop-color="#B5AFA3"/>
+      <stop offset="100%" stop-color="#888276"/>
+    </linearGradient>
+    <linearGradient id="bn_dish" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6F2E9"/>
+      <stop offset="55%" stop-color="#E8E2D4"/>
+      <stop offset="100%" stop-color="#D4CEC0"/>
+    </linearGradient>
+    <clipPath id="bn_clip">
+      <rect x="96" y="96" width="832" height="832" rx="186"/>
+    </clipPath>
+
+    <radialGradient id="bn_ambient_l" cx="18%" cy="50%" r="32%">
+      <stop offset="0%" stop-color="#FF9E44" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#FF9E44" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#FF9E44" stop-opacity="0.0"/>
+    </radialGradient>
+    <radialGradient id="bn_ambient_r" cx="88%" cy="22%" r="28%">
+      <stop offset="0%" stop-color="#39D2C0" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#39D2C0" stop-opacity="0.0"/>
+    </radialGradient>
+    <clipPath id="bn_card_clip">
+      <rect x="20" y="20" width="1240" height="380" rx="22"/>
+    </clipPath>
+
+  </defs>
+  <rect class="canvas-bg" x="0" y="0" width="1280" height="420" rx="18" fill="#0D1117"/>
+  <rect class="card-bg stroke-border" x="20" y="20" width="1240" height="380" rx="22" fill="#161B22" stroke="#30363D" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <g clip-path="url(#bn_card_clip)">
+    <rect x="20" y="20" width="1240" height="380" fill="url(#bn_ambient_l)"/>
+    <rect x="20" y="20" width="1240" height="380" fill="url(#bn_ambient_r)"/>
+    <line class="grid-line" x1="60" y1="20" x2="60" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="108" y1="20" x2="108" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="156" y1="20" x2="156" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="204" y1="20" x2="204" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="252" y1="20" x2="252" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="300" y1="20" x2="300" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="348" y1="20" x2="348" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="396" y1="20" x2="396" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="444" y1="20" x2="444" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="492" y1="20" x2="492" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="540" y1="20" x2="540" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="588" y1="20" x2="588" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="636" y1="20" x2="636" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="684" y1="20" x2="684" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="732" y1="20" x2="732" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="780" y1="20" x2="780" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="828" y1="20" x2="828" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="876" y1="20" x2="876" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="924" y1="20" x2="924" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="972" y1="20" x2="972" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="1020" y1="20" x2="1020" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="1068" y1="20" x2="1068" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="1116" y1="20" x2="1116" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="1164" y1="20" x2="1164" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+    <line class="grid-line" x1="1212" y1="20" x2="1212" y2="400" stroke="#30363D" stroke-opacity="0.22" stroke-width="0.8"/>
+  </g>
+  <g transform="translate(68.0 72.0) scale(0.269531)">
+    <rect x="96" y="106" width="832" height="832" rx="186" fill="#000000" fill-opacity="0.35"/>
+    <g clip-path="url(#bn_clip)">
+      <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#bn_bg)"/>
+      <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#bn_glow)"/>
+      <rect x="228" y="340" width="492" height="492" rx="70" fill="#000000" fill-opacity="0.48"/>
+      <rect x="228" y="320" width="492" height="492" rx="70" fill="url(#bn_skirt)"/>
+      <rect x="284" y="370" width="380" height="356" rx="46" fill="url(#bn_dish)" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
+      <g fill="none" stroke="#282D37" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="418" y1="460" x2="530" y2="460"/>
+        <line x1="406" y1="636" x2="542" y2="636"/>
+        <path d="M 474 464 L 518 492 L 422 528 L 534 564 L 430 602 L 474 632"/>
+      </g>
+      <path d="M 741.0 378.1 A 100.0 100.0 0 0 0 655.9 293.0" fill="none" stroke="#FFB35C" stroke-width="24.0" stroke-linecap="round"/>
+      <path d="M 796.5 370.3 A 156.0 156.0 0 0 0 663.7 237.5" fill="none" stroke="#FF9142" stroke-width="22.0" stroke-linecap="round"/>
+      <path d="M 851.9 362.5 A 212.0 212.0 0 0 0 671.5 182.1" fill="none" stroke="#FF7B39" stroke-width="19.0" stroke-linecap="round"/>
+      <rect x="97.5" y="97.5" width="829" height="829" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>
+    </g>
+  </g>
+  <g>
+    <rect class="badge-teal" x="386.0" y="64.0" width="228.0" height="26.0" rx="13.0" fill="#39D2C0" fill-opacity="0.14" stroke="#39D2C0" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-teal" x="399.0" y="81.7" font-size="11.5" font-weight="600" fill="#39D2C0">MACOS &amp; WINDOWS AUDIO DAEMON</text>
+  </g>
+  <g>
+    <rect class="badge-amber" x="624.0" y="64.0" width="70.0" height="26.0" rx="13.0" fill="#FF9E44" fill-opacity="0.14" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-amber" x="637.0" y="81.7" font-size="11.5" font-weight="600" fill="#FF9E44">v0.5.0</text>
+  </g>
+  <g>
+    <rect class="badge-blue" x="704.0" y="64.0" width="264.0" height="26.0" rx="13.0" fill="#79C0FF" fill-opacity="0.14" stroke="#79C0FF" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-blue" x="717.0" y="81.7" font-size="11.5" font-weight="600" fill="#79C0FF">macOS arm64/x86_64 | Win10/11 x64</text>
+  </g>
+  <text class="sans txt-primary" x="386.0" y="168" font-size="62" font-weight="700" letter-spacing="-1.2" fill="#F4EFE4">typewriterd</text>
+  <text class="sans txt-secondary" x="386.0" y="212.0" font-size="19.5" font-weight="500" text-anchor="start" fill="#B1BAC4"><tspan x="386.0" dy="0">Low-latency, privacy-preserving IBM Model M &amp; mechanical keystroke audio daemon</tspan><tspan x="386.0" dy="29.0">for macOS 13+ (CoreAudio + CGEventTap) and Windows 10/11 (WASAPI + RawInput).</tspan></text>
+  <g>
+    <rect class="badge-amber" x="386.0" y="286.0" width="318.0" height="26.0" rx="13.0" fill="#FF9E44" fill-opacity="0.14" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1.2"/>
+    <circle class="fill-amber" cx="403.0" cy="299.0" r="4" fill="#FF9E44"/>
+    <text class="mono fill-amber" x="413.0" y="303.7" font-size="12.0" font-weight="600" fill="#FF9E44">16 Sound Packs (Model M + 15 MIT DSP)</text>
+  </g>
+  <g>
+    <rect class="badge-teal" x="716.0" y="286.0" width="295.0" height="26.0" rx="13.0" fill="#39D2C0" fill-opacity="0.14" stroke="#39D2C0" stroke-opacity="0.55" stroke-width="1.2"/>
+    <circle class="fill-teal" cx="733.0" cy="299.0" r="4" fill="#39D2C0"/>
+    <text class="mono fill-teal" x="743.0" y="303.7" font-size="12.0" font-weight="600" fill="#39D2C0">Pitch / Tone EQ + Media Auto-Boost</text>
+  </g>
+  <g>
+    <rect class="badge-green" x="386.0" y="328.0" width="303.0" height="26.0" rx="13.0" fill="#56D364" fill-opacity="0.14" stroke="#56D364" stroke-opacity="0.55" stroke-width="1.2"/>
+    <circle class="fill-green" cx="403.0" cy="341.0" r="4" fill="#56D364"/>
+    <text class="mono fill-green" x="413.0" y="345.7" font-size="12.0" font-weight="600" fill="#56D364">Wait-Free SPSC + CoreAudio &amp; WASAPI</text>
+  </g>
+  <g>
+    <rect class="badge-purple" x="701.0" y="328.0" width="333.0" height="26.0" rx="13.0" fill="#D2A8FF" fill-opacity="0.14" stroke="#D2A8FF" stroke-opacity="0.55" stroke-width="1.2"/>
+    <circle class="fill-purple" cx="718.0" cy="341.0" r="4" fill="#D2A8FF"/>
+    <text class="mono fill-purple" x="728.0" y="345.7" font-size="12.0" font-weight="600" fill="#D2A8FF">3-Tab Native UI + EN/KO Tray &amp; Menu Bar</text>
+  </g>
+</svg>

@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760" width="1440" height="760" role="img" aria-label="Cross-platform real-time audio pipeline and threading architecture for macOS and Windows">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+      .canvas-bg { fill: #0D1117; }
+      .card-bg { fill: #161B22; }
+      .sub-bg { fill: #1E2530; }
+      .hi-bg { fill: #232B38; }
+      .term-bg { fill: #0D1117; }
+      .plot-bg { fill: #0B0F14; }
+      .stroke-border { stroke: #30363D; }
+      .stroke-bright { stroke: #484F58; }
+      .txt-primary { fill: #F4EFE4; }
+      .txt-secondary { fill: #B1BAC4; }
+      .txt-muted { fill: #8B949E; }
+      .fill-amber { fill: #FF9E44; }
+      .fill-teal { fill: #39D2C0; }
+      .fill-blue { fill: #79C0FF; }
+      .fill-purple { fill: #D2A8FF; }
+      .fill-green { fill: #56D364; }
+      .stroke-amber { stroke: #FF9E44; }
+      .stroke-teal { stroke: #39D2C0; }
+      .stroke-blue { stroke: #79C0FF; }
+      .stroke-purple { stroke: #D2A8FF; }
+      .stroke-green { stroke: #56D364; }
+      .badge-amber { fill: #FF9E44; fill-opacity: 0.14; stroke: #FF9E44; stroke-opacity: 0.55; }
+      .badge-teal { fill: #39D2C0; fill-opacity: 0.14; stroke: #39D2C0; stroke-opacity: 0.55; }
+      .badge-blue { fill: #79C0FF; fill-opacity: 0.14; stroke: #79C0FF; stroke-opacity: 0.55; }
+      .badge-purple { fill: #D2A8FF; fill-opacity: 0.14; stroke: #D2A8FF; stroke-opacity: 0.55; }
+      .badge-green { fill: #56D364; fill-opacity: 0.14; stroke: #56D364; stroke-opacity: 0.55; }
+      .grid-line { stroke: #30363D; stroke-opacity: 0.25; }
+      .plot-grid { stroke: #30363D; stroke-opacity: 0.45; }
+      .plot-zero { stroke: #484F58; stroke-opacity: 0.9; }
+      @media (prefers-color-scheme: light) {
+        .canvas-bg { fill: #F6F8FA; }
+        .card-bg { fill: #FFFFFF; }
+        .sub-bg { fill: #F3F6FA; }
+        .hi-bg { fill: #FFF8F0; }
+        .term-bg { fill: #F0F3F7; }
+        .plot-bg { fill: #F8FAFC; }
+        .stroke-border { stroke: #D0D7DE; }
+        .stroke-bright { stroke: #8C959F; }
+        .txt-primary { fill: #1F2328; }
+        .txt-secondary { fill: #424A53; }
+        .txt-muted { fill: #656D76; }
+        .fill-amber { fill: #B35900; }
+        .fill-teal { fill: #0E7C7B; }
+        .fill-blue { fill: #0969DA; }
+        .fill-purple { fill: #8250DF; }
+        .fill-green { fill: #1A7F37; }
+        .stroke-amber { stroke: #C25E00; }
+        .stroke-teal { stroke: #0E7C7B; }
+        .stroke-blue { stroke: #0969DA; }
+        .stroke-purple { stroke: #8250DF; }
+        .stroke-green { stroke: #1A7F37; }
+        .badge-amber { fill: #FF9E44; fill-opacity: 0.16; stroke: #C25E00; stroke-opacity: 0.50; }
+        .badge-teal { fill: #39D2C0; fill-opacity: 0.16; stroke: #0E7C7B; stroke-opacity: 0.50; }
+        .badge-blue { fill: #79C0FF; fill-opacity: 0.18; stroke: #0969DA; stroke-opacity: 0.48; }
+        .badge-purple { fill: #D2A8FF; fill-opacity: 0.18; stroke: #8250DF; stroke-opacity: 0.48; }
+        .badge-green { fill: #56D364; fill-opacity: 0.16; stroke: #1A7F37; stroke-opacity: 0.48; }
+        .grid-line { stroke: #D0D7DE; stroke-opacity: 0.45; }
+        .plot-grid { stroke: #D0D7DE; stroke-opacity: 0.70; }
+        .plot-zero { stroke: #8C959F; stroke-opacity: 0.90; }
+      }
+    </style>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.22"/>
+    </filter>
+    
+  </defs>
+  <rect class="canvas-bg" x="0" y="0" width="1440" height="760" rx="18" fill="#0D1117"/>
+  <text class="sans txt-primary" x="48" y="52" font-size="28" font-weight="700" fill="#F4EFE4">Cross-Platform Real-Time Audio Pipeline &amp; Threading Architecture</text>
+  <text class="sans txt-muted" x="48" y="80" font-size="15" fill="#8B949E">Shared lock-free C++20 core across macOS 13+ (CGEventTap + CoreAudio) and Windows 10/11 (RawInput + WASAPI).</text>
+  <rect class="card-bg stroke-teal" x="48.0" y="108.0" width="412.0" height="434.0" rx="14" fill="#161B22" stroke="#39D2C0" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text class="mono fill-teal" x="64.0" y="134.0" font-size="12" font-weight="700" fill="#39D2C0">THREAD 1: PASSIVE INPUT PIPELINE</text>
+  <rect class="sub-bg stroke-teal" x="62.0" y="148.0" width="384.0" height="84.0" rx="10" fill="#1E2530" stroke="#39D2C0" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-teal" x="76.0" y="170.0" font-size="12" font-weight="700" fill="#39D2C0">macOS: CGEventTap + IOHIDManager</text>
+  <text class="sans txt-secondary" x="76.0" y="190.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="76.0" dy="0">QOS_CLASS_USER_INTERACTIVE CFRunLoop (.listenOnly).</tspan><tspan x="76.0" dy="17.5">Modifiers, CapsLock, Fn/Globe, media &amp; 2s TCC recovery.</tspan></text>
+  <rect class="sub-bg stroke-teal" x="62.0" y="242.0" width="384.0" height="84.0" rx="10" fill="#1E2530" stroke="#39D2C0" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-teal" x="76.0" y="264.0" font-size="12" font-weight="700" fill="#39D2C0">Windows: RawInput (RIDEV_INPUTSINK)</text>
+  <text class="sans txt-secondary" x="76.0" y="284.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="76.0" dy="0">Hidden HWND_MESSAGE thread; E0/E1 + 0xFF filter.</tspan><tspan x="76.0" dy="17.5">512-slot hold table, Hangul/Hanja &amp; RegisterHotKey.</tspan></text>
+  <rect class="sub-bg stroke-blue" x="62.0" y="336.0" width="384.0" height="88.0" rx="10" fill="#1E2530" stroke="#79C0FF" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-blue" x="76.0" y="358.0" font-size="12" font-weight="700" fill="#79C0FF">Shared KeyRouter (Dedup + Velocity + Pan)</text>
+  <text class="sans txt-secondary" x="76.0" y="378.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="76.0" dy="0">15 ms dedup window, cadence velocity dynamics,</tspan><tspan x="76.0" dy="17.5">max_repeat_hz limiter, 7-col stereo pan &amp; margin bell.</tspan></text>
+  <rect class="sub-bg stroke-green" x="62.0" y="434.0" width="384.0" height="92.0" rx="10" fill="#1E2530" stroke="#56D364" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-green" x="76.0" y="456.0" font-size="12" font-weight="700" fill="#56D364">Privacy &amp; Security Boundary Guard</text>
+  <text class="sans txt-secondary" x="76.0" y="476.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="76.0" dy="0">Hardware scancodes only (zero Unicode translation);</tspan><tspan x="76.0" dy="17.5">auto-mutes on Secure Input, Secure Desktop &amp; UIPI.</tspan></text>
+  <rect class="hi-bg stroke-amber" x="504.0" y="218.0" width="198.0" height="214.0" rx="14" fill="#232B38" stroke="#FF9E44" stroke-width="1.8" filter="url(#card-shadow)"/>
+  <text class="mono fill-amber" x="603.0" y="246.0" font-size="11.5" font-weight="700" text-anchor="middle" fill="#FF9E44">WAIT-FREE BRIDGE</text>
+  <text class="mono txt-primary" x="603.0" y="278.0" font-size="13.0" font-weight="700" text-anchor="middle" fill="#F4EFE4"><tspan x="603.0" dy="0">SpscRingBuffer</tspan><tspan x="603.0" dy="19.0">&lt;SoundTrigger, 512&gt;</tspan></text>
+  <text class="sans txt-secondary" x="603.0" y="330.0" font-size="12.0" font-weight="400" text-anchor="middle" fill="#B1BAC4"><tspan x="603.0" dy="0">alignas(64) head/tail</tspan><tspan x="603.0" dy="18.0">acquire / release atomics</tspan><tspan x="603.0" dy="18.0">16-byte POD payload</tspan><tspan x="603.0" dy="18.0"></tspan><tspan x="603.0" dy="18.0">triggers_dropped = 0</tspan></text>
+  <rect class="card-bg stroke-amber" x="746.0" y="108.0" width="646.0" height="434.0" rx="14" fill="#161B22" stroke="#FF9E44" stroke-opacity="0.7" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <text class="mono fill-amber" x="762.0" y="134.0" font-size="12" font-weight="700" fill="#FF9E44">THREAD 2: REAL-TIME AUDIO RENDER (ZERO LOCKS / ZERO ALLOC)</text>
+  <rect class="sub-bg stroke-amber" x="762.0" y="150.0" width="300.0" height="174.0" rx="10" fill="#1E2530" stroke="#FF9E44" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-amber" x="776.0" y="172.0" font-size="12" font-weight="700" fill="#FF9E44">PolyphonicMixer (64-Voice RT DSP)</text>
+  <text class="sans txt-secondary" x="776.0" y="192.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="776.0" dy="0">- Resampler &amp; pitch (-6..+6 st)</tspan><tspan x="776.0" dy="17.5">- 1.4 kHz tone tilt &amp; ~140 Hz HPF</tspan><tspan x="776.0" dy="17.5">- 4096-frame stereo room reflections</tspan><tspan x="776.0" dy="17.5">- +12 dB / 2.8 kHz boost &amp; tanhf</tspan><tspan x="776.0" dy="17.5">- De-clicked voice stealing</tspan></text>
+  <rect class="sub-bg stroke-amber" x="1076.0" y="150.0" width="300.0" height="174.0" rx="10" fill="#1E2530" stroke="#FF9E44" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-amber" x="1090.0" y="172.0" font-size="12" font-weight="700" fill="#FF9E44">SoundBank (Atomic + Epoch Swap)</text>
+  <text class="sans txt-secondary" x="1090.0" y="192.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="1090.0" dy="0">- 23 key slots + median-peak norm</tspan><tspan x="1090.0" dy="17.5">- Model M WAV + 15 MIT DSP synths</tspan><tspan x="1090.0" dy="17.5">- ExtAudioFile / Media Foundation</tspan><tspan x="1090.0" dy="17.5">- Per-device UID profile switch</tspan><tspan x="1090.0" dy="17.5">- Wait-free render_epoch_ reclaim</tspan></text>
+  <rect class="sub-bg stroke-green" x="762.0" y="340.0" width="300.0" height="184.0" rx="10" fill="#1E2530" stroke="#56D364" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-green" x="776.0" y="362.0" font-size="12" font-weight="700" fill="#56D364">macOS: CoreAudio DefaultOutput</text>
+  <text class="sans txt-secondary" x="776.0" y="382.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="776.0" dy="0">- Non-interleaved float32 AURenderCallback</tspan><tspan x="776.0" dy="17.5">- Persistent HAL UID &amp; ispk/hdpn check</tspan><tspan x="776.0" dy="17.5">- Preserves active app buffer frame size</tspan><tspan x="776.0" dy="17.5">- Hog Mode &amp; service-restart retry backoff</tspan><tspan x="776.0" dy="17.5">- Auto-Idle AudioOutputUnitStop() suspend</tspan></text>
+  <rect class="sub-bg stroke-green" x="1076.0" y="340.0" width="300.0" height="184.0" rx="10" fill="#1E2530" stroke="#56D364" stroke-opacity="0.48" stroke-width="1.2"/>
+  <text class="mono fill-green" x="1090.0" y="362.0" font-size="12" font-weight="700" fill="#56D364">Windows: WASAPI IAudioClient3</text>
+  <text class="sans txt-secondary" x="1090.0" y="382.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="1090.0" dy="0">- Event-driven Shared Mode low-latency</tspan><tspan x="1090.0" dy="17.5">- MMCSS &quot;Pro Audio&quot; boosted render thread</tspan><tspan x="1090.0" dy="17.5">- IMMDevice UID &amp; IKsJackDescription check</tspan><tspan x="1090.0" dy="17.5">- IMMNotificationClient hot-swap &amp; retry</tspan><tspan x="1090.0" dy="17.5">- AUDCLNT_BUFFERFLAGS_SILENT + Auto-Idle</tspan></text>
+  <g>
+    <line class="stroke-teal" x1="462.0" y1="325.0" x2="493.5" y2="325.0" stroke="#39D2C0" stroke-width="2.6" stroke-linecap="round"/>
+    <polygon class="fill-teal" points="500.0,325.0 491.0,329.3 491.0,320.7" fill="#39D2C0"/>
+  </g>
+  <text class="mono fill-teal" x="482.0" y="312" font-size="11" font-weight="700" text-anchor="middle" fill="#39D2C0">push()</text>
+  <g>
+    <line class="stroke-amber" x1="704.0" y1="325.0" x2="735.5" y2="325.0" stroke="#FF9E44" stroke-width="2.6" stroke-linecap="round"/>
+    <polygon class="fill-amber" points="742.0,325.0 733.0,329.3 733.0,320.7" fill="#FF9E44"/>
+  </g>
+  <text class="mono fill-amber" x="724.0" y="312" font-size="11" font-weight="700" text-anchor="middle" fill="#FF9E44">pop()</text>
+  <rect class="card-bg stroke-blue" x="48" y="580.0" width="656.0" height="152.0" rx="14" fill="#161B22" stroke="#79C0FF" stroke-opacity="0.65" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <text class="mono fill-blue" x="66" y="604.0" font-size="12" font-weight="700" fill="#79C0FF">THREAD 3: SHARED DAEMONRUNTIME, CONTEXT &amp; IPC</text>
+  <text class="sans txt-secondary" x="66.0" y="632.0" font-size="12.4" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="66.0" dy="0">- Portable DaemonRuntime state machine, SessionStats 60s WPM ring &amp; Auto-Idle lifecycle</tspan><tspan x="66.0" dy="25.0">- Context &amp; Watch: CoreAudio / NSWorkspace / vnode (Mac) | WinEvent / UWP / WASAPI / RDCW (Win)</tspan><tspan x="66.0" dy="25.0">- ControlServer IPC &amp; Lock: AF_UNIX + flock (Mac) | Owner-DACL Named Pipe + Named Mutex (Win)</tspan></text>
+  <rect class="card-bg stroke-purple" x="736" y="580.0" width="656.0" height="152.0" rx="14" fill="#161B22" stroke="#D2A8FF" stroke-opacity="0.65" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <text class="mono fill-purple" x="754" y="604.0" font-size="12" font-weight="700" fill="#D2A8FF">THREAD 4: MAIN THREAD (NATIVE DESKTOP UI &amp; POWER)</text>
+  <text class="sans txt-secondary" x="754.0" y="632.0" font-size="12.4" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="754.0" dy="0">- Shared EN/KO l10n_table + on-demand GitHub Release updater (NSURLSession / WinHTTP)</tspan><tspan x="754.0" dy="25.0">- macOS UI: AppKit NSStatusItem slider, 3-Tab Prefs (Cmd+,), SMAppService &amp; Workspace sleep/wake</tspan><tspan x="754.0" dy="25.0">- Windows UI: Shell_NotifyIconW Tray + Flyout, DPI-aware 3-Tab Win32 Prefs, HKCU Run &amp; Standby</tspan></text>
+  <g>
+    <line class="stroke-blue" x1="248.0" y1="578.0" x2="248.0" y2="552.5" stroke="#79C0FF" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="6 5"/>
+    <polygon class="fill-blue" points="248.0,546.0 252.3,555.0 243.7,555.0" fill="#79C0FF"/>
+  </g>
+  <text class="mono fill-blue" x="236" y="568.0" font-size="10.8" text-anchor="end" fill="#79C0FF">reload / pause</text>
+  <g>
+    <line class="stroke-amber" x1="900.0" y1="544.0" x2="900.0" y2="569.5" stroke="#FF9E44" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="6 5"/>
+    <polygon class="fill-amber" points="900.0,576.0 895.7,567.0 904.3,567.0" fill="#FF9E44"/>
+  </g>
+  <text class="mono fill-amber" x="912" y="568.0" font-size="10.8" fill="#FF9E44">wake / auto-idle</text>
+  <g>
+    <line class="stroke-purple" x1="1230.0" y1="578.0" x2="1230.0" y2="552.5" stroke="#D2A8FF" stroke-width="2.0" stroke-linecap="round" stroke-dasharray="6 5"/>
+    <polygon class="fill-purple" points="1230.0,546.0 1234.3,555.0 1225.7,555.0" fill="#D2A8FF"/>
+  </g>
+  <text class="mono fill-purple" x="1218" y="568.0" font-size="10.8" text-anchor="end" fill="#D2A8FF">bank swap / UI sync</text>
+</svg>
