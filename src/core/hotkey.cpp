@@ -105,7 +105,8 @@ bool parse_hotkey(std::string_view text, HotkeySpec& out) {
             parsed.ctrl = true;
         } else if (tok == "opt" || tok == "option" || tok == "alt") {
             parsed.opt = true;
-        } else if (tok == "cmd" || tok == "command" || tok == "meta" || tok == "super") {
+        } else if (tok == "cmd" || tok == "command" || tok == "meta" ||
+                   tok == "super" || tok == "win" || tok == "windows") {
             parsed.cmd = true;
         } else if (tok == "shift") {
             parsed.shift = true;
@@ -162,6 +163,27 @@ std::string format_hotkey_display(const HotkeySpec& spec) {
     if (spec.shift) append("Shift");
     append(display_key_token(spec.key));
     return out;
+}
+
+std::string format_hotkey_platform_display(const HotkeySpec& spec) {
+#ifdef _WIN32
+    if (!spec.valid()) {
+        return "None";
+    }
+    std::string out;
+    auto append = [&](std::string_view tok) {
+        if (!out.empty()) out.push_back('+');
+        out.append(tok);
+    };
+    if (spec.ctrl) append("Ctrl");
+    if (spec.opt) append("Alt");
+    if (spec.cmd) append("Win");
+    if (spec.shift) append("Shift");
+    append(display_key_token(spec.key));
+    return out;
+#else
+    return format_hotkey_display(spec);
+#endif
 }
 
 }  // namespace typewriter

@@ -1,4 +1,4 @@
-name: macOS CI
+name: CI
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
           python3 -c '
           import glob, os, re
           files = ["README.md"] + sorted(glob.glob("docs/*.md")) + ["scripts/render-docs-images.swift"]
-          files += sorted(glob.glob("include/**/*", recursive=True) + glob.glob("src/**/*", recursive=True) + glob.glob("tests/**/*", recursive=True))
+          files += sorted(glob.glob("include/**/*", recursive=True) + glob.glob("src/**/*", recursive=True) + glob.glob("tests/**/*", recursive=True) + glob.glob("scripts/*.ps1"))
           for fn in files:
               if not os.path.isfile(fn):
                   continue
@@ -59,7 +59,7 @@ jobs:
           CHANGED="$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" 2>/dev/null || git diff --name-only HEAD~1 HEAD)"
           echo "Changed files:"
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(src/|include/|tests/|CMakeLists\.txt|CMakePresets\.json|packaging/|scripts/[^/]+\.sh|\.github/workflows/ci\.yml)'; then
+          if echo "$CHANGED" | grep -qE '^(src/|include/|tests/|CMakeLists\.txt|CMakePresets\.json|packaging/|scripts/[^/]+\.(sh|ps1)|\.github/workflows/ci\.yml)'; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "code_changed=false" >> "$GITHUB_OUTPUT"
@@ -98,3 +98,28 @@ jobs:
           lipo -info \
             build/macos-universal/TypewriterDaemon.app/Contents/MacOS/typewriterd \
             build/macos-universal/TypewriterDaemon.app/Contents/MacOS/typewriterctl
+
+  windows-build-and-test:
+    needs: [detect-changes]
+    if: github.event_name == 'push' || needs.detect-changes.outputs.code_changed == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test (Debug x64)
+        shell: pwsh
+        run: |
+          cmake --preset windows-debug
+          cmake --build --preset windows-debug
+          ctest --preset windows-debug --output-on-failure
+
+      - name: Build, test, and package (Release x64)
+        shell: pwsh
+        run: |
+          cmake --preset windows-release
+          cmake --build --preset windows-release
+          ctest --preset windows-release --output-on-failure
+          .\build\windows-release\Release\typewriterd.exe --version
+          .\build\windows-release\Release\typewriterd.exe --check-permissions
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -DspOnly -SkipBuild -SkipTests -Output dist

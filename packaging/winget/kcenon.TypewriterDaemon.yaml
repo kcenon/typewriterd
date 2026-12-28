@@ -1,0 +1,29 @@
+PackageIdentifier: kcenon.TypewriterDaemon
+PackageVersion: 0.5.0
+PackageLocale: en-US
+Publisher: kcenon
+PublisherUrl: https://github.com/kcenon
+PublisherSupportUrl: https://github.com/kcenon/typewriterd/issues
+PackageName: TypewriterDaemon
+PackageUrl: https://github.com/kcenon/typewriterd
+License: MIT
+LicenseUrl: https://github.com/kcenon/typewriterd/blob/main/LICENSE
+ShortDescription: Low-latency buckling-spring and typewriter keystroke audio daemon
+Tags:
+  - audio
+  - keyboard
+  - mechanical-keyboard
+  - typewriter
+  - buckling-spring
+  - wasapi
+InstallerType: exe
+Scope: user
+InstallerSwitches:
+  Silent: --silent
+  SilentWithProgress: --silent
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/kcenon/typewriterd/releases/download/v0.5.0/TypewriterDaemon-0.5.0-windows-x64-setup.exe
+    InstallerSha256: B99AE44F6C14ECCAE762D194F835489373A06031418DE542E788C31EDE0DF01A
+ManifestType: singleton
+ManifestVersion: 1.6.0

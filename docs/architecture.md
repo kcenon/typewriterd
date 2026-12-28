@@ -57,7 +57,10 @@ Because both `CGEventTap` and `IOHIDManager` can observe the same physical keypr
   - `MacOSContextMonitor` observes `NSWorkspaceDidActivateApplicationNotification`, inspecting **only** `bundleIdentifier` to evaluate `app_rules` (either muting or temporarily switching `effective_pack_` without mutating saved defaults).
   - `MacOSConfigWatcher` watches the config parent directory via `DISPATCH_SOURCE_TYPE_VNODE` (250 ms debounce, self-save suppression) so external `config.json` edits apply live.
 - **Localized 3-Tab UI, Memory-Only Stats & Power Hooks**: Main `NSApplication` runloop drives the localized (`EN`/`KO`) `NSStatusItem` volume-slider + optional stats menu, 3-tab `MacOSPreferencesWindow` (Audio & Device, Automation & Hotkeys with GUI App Rules editor and interactive `NSEvent` Hotkey Recorder, Stats & Updates), explicit-click GitHub release check, `SMAppService` Launch at Login, and `NSWorkspaceWillSleep`/`DidWake` power hooks. `SessionStats` maintains total keystrokes, rolling 60 s WPM, peak WPM, and per-pack counts strictly in RAM.
-- **Singleton & Control Socket**: An `flock` lock file and POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/` prevent duplicate daemons and power `typewriterctl` commands (`status`, `stats`, `packs`, `set`, `import-pack`, `pack`, `volume`, `reload`, `shutdown`). See [porting-guide.md](porting-guide.md) for cross-platform contracts across Linux (`evdev` + PipeWire) and Windows (`RawInput` + WASAPI).
+- **Singleton & Control IPC**:
+  - **macOS**: `flock` lock file and POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/`.
+  - **Windows**: Per-user Named Mutex (`Local\TypewriterDaemon_*`) and owner-DACL Named Pipe (`PIPE_REJECT_REMOTE_CLIENTS`) mapped from `%LOCALAPPDATA%\typewriterd\run\control.sock`.
+  - Both platforms share the exact same OS-independent `DaemonRuntime` (`src/daemon/daemon_runtime.cpp`) and JSON control protocol powering `typewriterctl` (`status`, `stats`, `packs`, `set`, `import-pack`, `pack`, `volume`, `reload`, `shutdown`). See [porting-guide.md](porting-guide.md) for platform adapter contracts across macOS, Windows (`RawInput` + WASAPI), and Linux (`evdev` + PipeWire).
 
 ## Privacy Guarantees
 

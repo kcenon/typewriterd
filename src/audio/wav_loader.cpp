@@ -2,6 +2,7 @@
 
 #include "typewriter/audio/typewriter_synth.hpp"
 #include "typewriter/core/json.hpp"
+#include "typewriter/core/path_utils.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -112,31 +113,31 @@ bool load_wav_file(const std::filesystem::path& path,
     out.samples.clear();
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
-        err = "cannot open wav file: " + path.string();
+        err = "cannot open wav file: " + path_to_utf8(path);
         return false;
     }
 
     in.seekg(0, std::ios::end);
     const std::streamoff file_size_off = in.tellg();
     if (file_size_off < 44) {
-        err = "wav file too small: " + path.string();
+        err = "wav file too small: " + path_to_utf8(path);
         return false;
     }
     const size_t file_size = static_cast<size_t>(file_size_off);
     if (file_size > 64u * 1024u * 1024u) {
-        err = "wav file exceeds 64MB limit: " + path.string();
+        err = "wav file exceeds 64MB limit: " + path_to_utf8(path);
         return false;
     }
     in.seekg(0, std::ios::beg);
     std::vector<uint8_t> bytes(file_size);
     if (!in.read(reinterpret_cast<char*>(bytes.data()), file_size_off)) {
-        err = "failed reading wav file: " + path.string();
+        err = "failed reading wav file: " + path_to_utf8(path);
         return false;
     }
 
     if (std::memcmp(bytes.data(), "RIFF", 4) != 0 ||
         std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) {
-        err = "invalid RIFF/WAVE header: " + path.string();
+        err = "invalid RIFF/WAVE header: " + path_to_utf8(path);
         return false;
     }
 
@@ -155,7 +156,7 @@ bool load_wav_file(const std::filesystem::path& path,
         const uint32_t chunk_size = read_u32_le(bytes.data() + pos + 4);
         const size_t payload_pos = pos + 8;
         if (payload_pos + chunk_size > bytes.size()) {
-            err = "truncated RIFF chunk in wav file: " + path.string();
+            err = "truncated RIFF chunk in wav file: " + path_to_utf8(path);
             return false;
         }
 
@@ -183,7 +184,7 @@ bool load_wav_file(const std::filesystem::path& path,
     }
 
     if (!has_fmt || !has_data) {
-        err = "missing fmt or data chunk in wav file: " + path.string();
+        err = "missing fmt or data chunk in wav file: " + path_to_utf8(path);
         return false;
     }
     if (channels == 0 || channels > 8 || sample_rate == 0) {
@@ -294,7 +295,7 @@ std::unique_ptr<SoundBank> load_sound_pack(
     const auto manifest_path = pack_dir / "pack.json";
     std::ifstream in(manifest_path);
     if (!in.is_open()) {
-        err = "cannot open pack manifest: " + manifest_path.string();
+        err = "cannot open pack manifest: " + path_to_utf8(manifest_path);
         return nullptr;
     }
     std::ostringstream ss;
@@ -309,7 +310,7 @@ std::unique_ptr<SoundBank> load_sound_pack(
         return nullptr;
     }
 
-    std::string pack_name = pack_dir.filename().string();
+    std::string pack_name = path_to_utf8(pack_dir.filename());
     if (const auto* n = root.find("name"); n && n->as_string() && !n->as_string()->empty()) {
         pack_name = *n->as_string();
     }
@@ -320,19 +321,19 @@ std::unique_ptr<SoundBank> load_sound_pack(
     std::array<std::vector<SampleBuffer>, kTotalSoundSlots> staged{};
 
     auto load_one = [&](const std::string& rel_str, SampleBuffer& out) -> bool {
-        const std::filesystem::path rel(rel_str);
+        const std::filesystem::path rel = path_from_utf8(rel_str);
         if (!is_safe_relative_path(pack_dir, rel)) {
             err = "unsafe file path in pack.json: " + rel_str;
             return false;
         }
         const auto full = pack_dir / rel;
-        if (iequals(full.extension().string(), ".wav")) {
+        if (iequals(path_to_utf8(full.extension()), ".wav")) {
             return load_wav_file(full, target_sr, out, err);
         }
         if (fallback_decoder) {
             return fallback_decoder(full, target_sr, out, err);
         }
-        err = "no decoder available for audio file: " + full.string();
+        err = "no decoder available for audio file: " + path_to_utf8(full);
         return false;
     };
 

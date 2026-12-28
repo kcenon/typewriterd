@@ -27,6 +27,17 @@ TEST_CASE("HotkeySpec parse, normalize, display, and reject invalid strings") {
     REQUIRE(typewriter::format_hotkey(spec).empty());
     REQUIRE(typewriter::format_hotkey_display(spec) == "None");
 
+    // Windows 'win' alias maps to canonical 'cmd' modifier
+    REQUIRE(typewriter::parse_hotkey("Ctrl+Alt+Win+M", spec));
+    REQUIRE(spec.valid());
+    REQUIRE(spec.ctrl && spec.opt && spec.cmd && !spec.shift);
+    REQUIRE(typewriter::format_hotkey(spec) == "ctrl+opt+cmd+m");
+#ifdef _WIN32
+    REQUIRE(typewriter::format_hotkey_platform_display(spec) == "Ctrl+Alt+Win+M");
+#else
+    REQUIRE(typewriter::format_hotkey_platform_display(spec) == "Ctrl+Opt+Cmd+M");
+#endif
+
     // Missing main modifier or duplicate keys rejected
     REQUIRE(!typewriter::parse_hotkey("m", spec));
     REQUIRE(!typewriter::parse_hotkey("shift+a", spec));

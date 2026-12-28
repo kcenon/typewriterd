@@ -4,6 +4,7 @@
 
 #include "platform/macos/macos_audio_decoder.hpp"
 #include "typewriter/audio/wav_loader.hpp"
+#include "typewriter/platform/i_audio_decoder.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -200,3 +201,14 @@ bool decode_audio_file_macos(const std::filesystem::path& path,
 }
 
 }  // namespace typewriter::macos
+
+namespace typewriter {
+
+bool decode_platform_audio_file(const std::filesystem::path& path,
+                                double target_sr,
+                                SampleBuffer& out,
+                                std::string& err) {
+    return macos::decode_audio_file_macos(path, target_sr, out, err);
+}
+
+}  // namespace typewriter

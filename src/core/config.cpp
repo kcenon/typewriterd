@@ -2,21 +2,87 @@
 
 #include "typewriter/core/hotkey.hpp"
 #include "typewriter/core/json.hpp"
+#include "typewriter/core/path_utils.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <thread>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shlobj.h>
+#endif
 
 namespace typewriter {
 namespace {
 
+bool ascii_iequals(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ascii_istarts_with(std::string_view text, std::string_view prefix) noexcept {
+    if (prefix.size() > text.size()) {
+        return false;
+    }
+    return ascii_iequals(text.substr(0, prefix.size()), prefix);
+}
+
+#ifdef _WIN32
+std::filesystem::path windows_roaming_config_root() {
+    wchar_t* appdata_env = nullptr;
+    size_t len = 0;
+    if (_wdupenv_s(&appdata_env, &len, L"APPDATA") == 0 && appdata_env != nullptr) {
+        std::filesystem::path p(appdata_env);
+        std::free(appdata_env);
+        if (!p.empty()) {
+            return p / "typewriterd";
+        }
+    }
+    PWSTR known = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &known)) && known) {
+        std::filesystem::path p(known);
+        CoTaskMemFree(known);
+        if (!p.empty()) {
+            return p / "typewriterd";
+        }
+    }
+    wchar_t* profile_env = nullptr;
+    if (_wdupenv_s(&profile_env, &len, L"USERPROFILE") == 0 && profile_env != nullptr) {
+        std::filesystem::path p(profile_env);
+        std::free(profile_env);
+        if (!p.empty()) {
+            return p / "AppData" / "Roaming" / "typewriterd";
+        }
+    }
+    return std::filesystem::temp_directory_path() / "typewriterd";
+}
+#else
 std::filesystem::path home_dir() {
     if (const char* home = std::getenv("HOME"); home && *home) {
-        return std::filesystem::path(home);
+        return path_from_utf8(home);
     }
     return std::filesystem::temp_directory_path();
 }
+#endif
 
 }  // namespace
 
@@ -38,12 +104,13 @@ void clamp_config(Config& cfg) noexcept {
         cfg.pack_name = "buckling";
     }
     if (cfg.packs_dir.empty()) {
-        cfg.packs_dir = default_packs_dir().string();
+        cfg.packs_dir = path_to_utf8(default_packs_dir());
     }
 
     HotkeySpec parsed_toggle{};
     if (!parse_hotkey(cfg.toggle_hotkey, parsed_toggle) || parsed_toggle.empty()) {
-        cfg.toggle_hotkey = cfg.toggle_hotkey_enabled ? std::string("ctrl+opt+cmd+m") : std::string();
+        cfg.toggle_hotkey =
+            cfg.toggle_hotkey_enabled ? std::string(default_toggle_hotkey()) : std::string();
     } else {
         cfg.toggle_hotkey = format_hotkey(parsed_toggle);
     }
@@ -92,6 +159,14 @@ bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
         return true;
     }
 
+    for (const auto& [pattern, value] : rules) {
+        if (!pattern.empty() && !value.empty() && pattern.back() != '*' &&
+            ascii_iequals(pattern, bundle_id)) {
+            out_value = value;
+            return true;
+        }
+    }
+
     size_t best_prefix_len = 0;
     const std::string* best_val = nullptr;
     for (const auto& [pattern, value] : rules) {
@@ -108,6 +183,22 @@ bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
         }
     }
 
+    if (!best_val) {
+        for (const auto& [pattern, value] : rules) {
+            if (pattern.empty() || value.empty() || pattern.back() != '*') {
+                continue;
+            }
+            const std::string_view prefix(pattern.data(), pattern.size() - 1);
+            if (prefix.empty()) {
+                continue;
+            }
+            if (ascii_istarts_with(bundle_id, prefix) && prefix.size() > best_prefix_len) {
+                best_prefix_len = prefix.size();
+                best_val = &value;
+            }
+        }
+    }
+
     if (best_val) {
         out_value = *best_val;
         return true;
@@ -116,22 +207,41 @@ bool evaluate_app_rule(const std::map<std::string, std::string>& rules,
 }
 
 std::filesystem::path default_config_path() {
+#ifdef _WIN32
+    return windows_roaming_config_root() / "config.json";
+#else
     return home_dir() / ".config" / "typewriterd" / "config.json";
+#endif
 }
 
 std::filesystem::path default_packs_dir() {
+#ifdef _WIN32
+    return windows_roaming_config_root() / "packs";
+#else
     return home_dir() / ".config" / "typewriterd" / "packs";
+#endif
 }
 
 bool load_config_file(const std::filesystem::path& path,
                       Config& out,
                       std::string& err) {
     out = Config{};
-    out.packs_dir = default_packs_dir().string();
+    out.packs_dir = path_to_utf8(default_packs_dir());
 
-    std::ifstream in(path);
+    std::ifstream in;
+#ifdef _WIN32
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        in.open(path);
+        if (in.is_open()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+#else
+    in.open(path);
+#endif
     if (!in.is_open()) {
-        err = "cannot open config file: " + path.string();
+        err = "cannot open config file: " + path_to_utf8(path);
         return false;
     }
     std::ostringstream ss;
@@ -330,16 +440,38 @@ bool save_config_file(const std::filesystem::path& path,
     }
     obj.emplace("favorite_packs", JsonValue(std::move(favs_arr)));
 
-    std::ofstream out(path, std::ios::trunc);
-    if (!out.is_open()) {
-        err = "cannot write config file: " + path.string();
+    std::filesystem::path tmp_path = path;
+    tmp_path += ".tmp";
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            err = "cannot write config file: " + path_to_utf8(path);
+            return false;
+        }
+        out << JsonValue(std::move(obj)).dump(true) << '\n';
+        out.flush();
+        if (!out.good()) {
+            err = "failed writing config file: " + path_to_utf8(path);
+            out.close();
+            std::filesystem::remove(tmp_path, ec);
+            return false;
+        }
+    }
+
+#ifdef _WIN32
+    if (!MoveFileExW(tmp_path.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(tmp_path, ec);
+        err = "failed replacing config file: " + path_to_utf8(path);
         return false;
     }
-    out << JsonValue(std::move(obj)).dump(true) << '\n';
-    if (!out.good()) {
-        err = "failed writing config file: " + path.string();
+#else
+    std::filesystem::rename(tmp_path, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp_path, ec);
+        err = "failed replacing config file: " + path_to_utf8(path);
         return false;
     }
+#endif
     return true;
 }
 

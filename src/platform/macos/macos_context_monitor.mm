@@ -323,7 +323,9 @@ MacOSContextMonitor::~MacOSContextMonitor() {
 
 void MacOSContextMonitor::start(AppChangedCallback on_app_changed,
                                 MicChangedCallback on_mic_changed,
-                                MediaChangedCallback on_media_changed) {
+                                MediaChangedCallback on_media_changed,
+                                ElevatedChangedCallback on_elevated_changed) {
+    (void)on_elevated_changed;
     auto impl = impl_;
     if (impl->active.load(std::memory_order_acquire)) {
         return;

@@ -1,6 +1,6 @@
 # Installation & Usage Guide
 
-`typewriterd` ships as a Universal (`arm64` + `x86_64`) macOS application bundle (`TypewriterDaemon.app`) and matching CLI utility (`typewriterctl`) for macOS 13.0 (Ventura) or newer.
+`typewriterd` ships for **macOS 13.0+ (Universal `arm64` + `x86_64`)** (`TypewriterDaemon.app` + `typewriterctl`) and **Windows 10/11 (`x64`)** (`typewriterd.exe` + `typewriterctl.exe`).
 
 ![Quick Setup Flow](images/setup-flow.png)
 
@@ -10,10 +10,13 @@ Prebuilt packages on the [GitHub Releases](https://github.com/kcenon/typewriterd
 
 | Artifact | Contents | Notes |
 | --- | --- | --- |
-| `TypewriterDaemon-0.4.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
-| `TypewriterDaemon-0.4.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
-| `TypewriterDaemon-0.4.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
-| `SHA256SUMS.txt` | Checksums for `.dmg`, `.pkg`, and `.zip` | Verify with `shasum -a 256 -c SHA256SUMS.txt` |
+| `TypewriterDaemon-0.5.0-macos-universal.dmg` | `TypewriterDaemon.app` + `/Applications` drag link | Recommended for GUI installation |
+| `TypewriterDaemon-0.5.0-macos-universal.pkg` | `TypewriterDaemon.app` + `/usr/local/bin/typewriterctl` symlink | Automated system install via `Installer.app` or `installer` CLI |
+| `TypewriterDaemon-0.5.0-macos-universal.zip` | Portable `TypewriterDaemon.app` archive | Suitable for scripted deployment |
+| `TypewriterDaemon-0.5.0-windows-x64-setup.exe` | Per-user Windows installer (`--silent` / `--uninstall` supported) | Installs to `%LOCALAPPDATA%\Programs\TypewriterDaemon`, Start Menu, PATH, and Add/Remove Programs |
+| `TypewriterDaemon-0.5.0-windows-x64.zip` | Portable Windows `x64` binaries + sound pack | Extract anywhere and run `typewriterd.exe` |
+| `kcenon.TypewriterDaemon.yaml` | WinGet singleton manifest | Matches `TypewriterDaemon-0.5.0-windows-x64-setup.exe` SHA-256 |
+| `SHA256SUMS.txt` | Checksums for macOS and Windows release assets | Verify with `shasum -a 256 -c SHA256SUMS.txt` or `Get-FileHash` |
 
 Install via the public Homebrew Tap (or from [`packaging/homebrew/typewriterdaemon.rb`](../packaging/homebrew/typewriterdaemon.rb) locally):
 
@@ -61,7 +64,7 @@ Menu bar and Preferences UI strings localize automatically into **English** or *
 
 | Menu Item | Action |
 | --- | --- |
-| Status Header | Displays version (`0.4.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Muted (Built-in Speaker)`, `Muted (Mic Active)`, `Muted (App Rule)`, `Input Monitoring Required`, or `Disabled`), plus an inline re-add reminder when `CG=missing` |
+| Status Header | Displays version (`0.5.0`) and current state (`Active`, `Paused`, `Paused (Secure Input)`, `Muted (Built-in Speaker)`, `Muted (Mic Active)`, `Muted (App Rule)`, `Input Monitoring Required`, or `Disabled`), plus an inline re-add reminder when `CG=missing` |
 | Session Stats Row | Optional 1-line summary (`Session: N keys | W WPM (peak P)`) synced live in memory when `show_session_stats` is enabled |
 | **Pause Sound** / **Resume Sound** | Manually toggles playback and flushes active voices without overwriting automatic Smart Auto-Mute state; displays your configured `toggle_hotkey` |
 | Inline **Volume** Slider | Smoothly adjusts master volume (`0%..100%`) directly inside the open menu without closing it |
@@ -167,3 +170,43 @@ Optional packaging flags in [`scripts/package-release.sh`](../scripts/package-re
 - `--dsp-only` (builds pure-MIT packages without downloading GPL-2.0 WAV samples)
 - `--output <dir>` (default: `dist`)
 - `INSTALLER_SIGN_IDENTITY` and `NOTARY_PROFILE` environment variables for signed `.pkg` and `notarytool` stapling
+
+## 5. Building & Installing on Windows 10/11 (x64)
+
+Requires Visual Studio 2022 (MSVC C++20 + Windows 10/11 SDK) and CMake 3.25+.
+
+```powershell
+cmake --preset windows-release
+cmake --build --preset windows-release
+ctest --preset windows-release --output-on-failure
+```
+
+Available Windows presets in [`CMakePresets.json`](../CMakePresets.json): `windows-debug`, `windows-release`, `windows-asan`.
+
+### Per-User Installation & Packaging Scripts
+
+```powershell
+# Build from source, install to %LOCALAPPDATA%\Programs\TypewriterDaemon, add PATH, and enable Launch at Login
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-agent.ps1
+
+# Uninstall binaries and autostart entry (preserves %APPDATA%\typewriterd)
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\uninstall-agent.ps1
+
+# Create distributable Windows Setup EXE, portable ZIP, WinGet manifest, and checksums
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1
+```
+
+### Windows Configuration Paths & Diagnostics
+
+- **Config file**: `%APPDATA%\typewriterd\config.json`
+- **Custom sound packs**: `%APPDATA%\typewriterd\packs\<pack>\pack.json`
+- **IPC endpoint**: Per-user owner-only Named Pipe derived from `%LOCALAPPDATA%\typewriterd\run\control.sock`
+- **Default Toggle Mute hotkey**: `Ctrl+Alt+Shift+M` (avoids Windows 11 reserved `Ctrl+Alt+Win` Microsoft 365 shortcuts)
+
+```powershell
+typewriterd.exe --check-permissions
+typewriterd.exe --self-test-audio
+typewriterctl.exe status
+```
+
+> **Windows UIPI Note**: Standard-privilege processes cannot receive `RawInput` while an elevated (Administrator) window is focused. `typewriterd` automatically detects this and displays `Paused (Elevated App / UIPI)` until focus returns to standard windows.

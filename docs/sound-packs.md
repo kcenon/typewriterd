@@ -29,8 +29,8 @@
 
 When `pack_name` is loaded (at startup, on `app_rules` match, or via `typewriterctl pack <name>`):
 
-1. Look in `<packs_dir>/<pack_name>/pack.json` (default: `~/.config/typewriterd/packs/<pack_name>/pack.json`).
-2. If not found, check the app bundle's `Contents/Resources/packs/<pack_name>/pack.json`.
+1. Look in `<packs_dir>/<pack_name>/pack.json` (default: `~/.config/typewriterd/packs/<pack_name>/pack.json` on macOS, `%APPDATA%\typewriterd\packs\<pack_name>\pack.json` on Windows).
+2. If not found, check the bundled packs directory (`Contents/Resources/packs/<pack_name>/pack.json` on macOS, or `<install_dir>\packs\<pack_name>\pack.json` on Windows).
 3. If `pack_name` matches any built-in synthesizer in `typewriter::builtin_dsp_packs()` (15 MIT presets listed above), instantiate it directly without reading any external audio files.
 4. If `pack_name` is `"buckling"` and no external WAV directory is found, fall back seamlessly to `"buckling-dsp"`.
 5. When `normalize_packs` is enabled (`true` by default), external pack samples (excluding `margin_bell`) are uniformly normalized using the median key-down peak toward `0.85f` (gain clamped to `0.25x..4.0x`) so isolated loud key-up outliers never attenuate normal typing levels.
@@ -38,12 +38,16 @@ When `pack_name` is loaded (at startup, on `app_rules` match, or via `typewriter
 Install or update the Model M pack manually using:
 
 ```bash
+# macOS
 ./scripts/install-buckling-pack.sh ~/.config/typewriterd/packs/buckling
+
+# Windows (PowerShell)
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-buckling-pack.ps1
 ```
 
 ## 2. Importing Community Packs (`typewriterctl import-pack` & Preferences UI)
 
-`typewriterctl import-pack` (or the **Import Pack...** button in the Preferences window) converts **Mechvibes v1** (`config.json` single-sprite `defines` or multi-file key maps), **Mechvibes v2** (`config_version: "2"`, `audio_file` + `definitions[].timing` down/up slices), and **Bucklespring-style** WAV folders (`XX-1.wav` / `XX-0.wav`) into `~/.config/typewriterd/packs/<name>/` with a ready-to-use `pack.json`. Standard macOS `ExtAudioFile` formats (`.caf`, `.aiff`, `.m4a`) decode natively; `.ogg` sprites automatically use `ffmpeg` if installed on `PATH` (or `/opt/homebrew/bin/ffmpeg`).
+`typewriterctl import-pack` (or the **Import Pack...** button in the Preferences window) converts **Mechvibes v1** (`config.json` single-sprite `defines` or multi-file key maps), **Mechvibes v2** (`config_version: "2"`, `audio_file` + `definitions[].timing` down/up slices), and **Bucklespring-style** WAV folders (`XX-1.wav` / `XX-0.wav`) into your packs directory with a ready-to-use `pack.json`. Native platform decoders (`ExtAudioFile` on macOS for `.caf`/`.aiff`/`.m4a`/`.mp3`, Windows Media Foundation on Windows for `.mp3`/`.m4a`/`.aac`/`.flac`/`.wma`) decode automatically; `.ogg` sprites fall back to `ffmpeg` if installed on `PATH`.
 
 ```bash
 typewriterctl import-pack ~/Downloads/nk-cream-mechvibes --name nk-cream
@@ -103,7 +107,7 @@ All paths must be safe relative paths inside the pack directory (no `..` travers
 
 ## 4. Configuration Reference (`config.json`)
 
-Default location: `~/.config/typewriterd/config.json`. External edits reload automatically (~250 ms debounce), and values outside safe bounds are clamped on load (`src/core/config.cpp`).
+Default location: `~/.config/typewriterd/config.json` (macOS) or `%APPDATA%\typewriterd\config.json` (Windows). External edits reload automatically (~250 ms debounce), and values outside safe bounds are clamped on load (`src/core/config.cpp`).
 
 ```json
 {
