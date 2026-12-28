@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 640" width="1440" height="640" role="img" aria-label="macOS 13+ Menu Bar, AppKit Preferences, and CLI Control Guide">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+      .canvas-bg { fill: #0D1117; }
+      .card-bg { fill: #161B22; }
+      .sub-bg { fill: #1E2530; }
+      .hi-bg { fill: #232B38; }
+      .term-bg { fill: #0D1117; }
+      .plot-bg { fill: #0B0F14; }
+      .stroke-border { stroke: #30363D; }
+      .stroke-bright { stroke: #484F58; }
+      .txt-primary { fill: #F4EFE4; }
+      .txt-secondary { fill: #B1BAC4; }
+      .txt-muted { fill: #8B949E; }
+      .fill-amber { fill: #FF9E44; }
+      .fill-teal { fill: #39D2C0; }
+      .fill-blue { fill: #79C0FF; }
+      .fill-purple { fill: #D2A8FF; }
+      .fill-green { fill: #56D364; }
+      .stroke-amber { stroke: #FF9E44; }
+      .stroke-teal { stroke: #39D2C0; }
+      .stroke-blue { stroke: #79C0FF; }
+      .stroke-purple { stroke: #D2A8FF; }
+      .stroke-green { stroke: #56D364; }
+      .badge-amber { fill: #FF9E44; fill-opacity: 0.14; stroke: #FF9E44; stroke-opacity: 0.55; }
+      .badge-teal { fill: #39D2C0; fill-opacity: 0.14; stroke: #39D2C0; stroke-opacity: 0.55; }
+      .badge-blue { fill: #79C0FF; fill-opacity: 0.14; stroke: #79C0FF; stroke-opacity: 0.55; }
+      .badge-purple { fill: #D2A8FF; fill-opacity: 0.14; stroke: #D2A8FF; stroke-opacity: 0.55; }
+      .badge-green { fill: #56D364; fill-opacity: 0.14; stroke: #56D364; stroke-opacity: 0.55; }
+      .grid-line { stroke: #30363D; stroke-opacity: 0.25; }
+      .plot-grid { stroke: #30363D; stroke-opacity: 0.45; }
+      .plot-zero { stroke: #484F58; stroke-opacity: 0.9; }
+      @media (prefers-color-scheme: light) {
+        .canvas-bg { fill: #F6F8FA; }
+        .card-bg { fill: #FFFFFF; }
+        .sub-bg { fill: #F3F6FA; }
+        .hi-bg { fill: #FFF8F0; }
+        .term-bg { fill: #F0F3F7; }
+        .plot-bg { fill: #F8FAFC; }
+        .stroke-border { stroke: #D0D7DE; }
+        .stroke-bright { stroke: #8C959F; }
+        .txt-primary { fill: #1F2328; }
+        .txt-secondary { fill: #424A53; }
+        .txt-muted { fill: #656D76; }
+        .fill-amber { fill: #B35900; }
+        .fill-teal { fill: #0E7C7B; }
+        .fill-blue { fill: #0969DA; }
+        .fill-purple { fill: #8250DF; }
+        .fill-green { fill: #1A7F37; }
+        .stroke-amber { stroke: #C25E00; }
+        .stroke-teal { stroke: #0E7C7B; }
+        .stroke-blue { stroke: #0969DA; }
+        .stroke-purple { stroke: #8250DF; }
+        .stroke-green { stroke: #1A7F37; }
+        .badge-amber { fill: #FF9E44; fill-opacity: 0.16; stroke: #C25E00; stroke-opacity: 0.50; }
+        .badge-teal { fill: #39D2C0; fill-opacity: 0.16; stroke: #0E7C7B; stroke-opacity: 0.50; }
+        .badge-blue { fill: #79C0FF; fill-opacity: 0.18; stroke: #0969DA; stroke-opacity: 0.48; }
+        .badge-purple { fill: #D2A8FF; fill-opacity: 0.18; stroke: #8250DF; stroke-opacity: 0.48; }
+        .badge-green { fill: #56D364; fill-opacity: 0.16; stroke: #1A7F37; stroke-opacity: 0.48; }
+        .grid-line { stroke: #D0D7DE; stroke-opacity: 0.45; }
+        .plot-grid { stroke: #D0D7DE; stroke-opacity: 0.70; }
+        .plot-zero { stroke: #8C959F; stroke-opacity: 0.90; }
+      }
+    </style>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.22"/>
+    </filter>
+    
+    <linearGradient id="mm_bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#323845"/>
+      <stop offset="52%" stop-color="#1E222B"/>
+      <stop offset="100%" stop-color="#12151B"/>
+    </linearGradient>
+    <radialGradient id="mm_glow" cx="69%" cy="30%" r="36%">
+      <stop offset="0%" stop-color="#FF9E44" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#FF9E44" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#FF9E44" stop-opacity="0.0"/>
+    </radialGradient>
+    <linearGradient id="mm_skirt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D8D2C6"/>
+      <stop offset="55%" stop-color="#B5AFA3"/>
+      <stop offset="100%" stop-color="#888276"/>
+    </linearGradient>
+    <linearGradient id="mm_dish" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6F2E9"/>
+      <stop offset="55%" stop-color="#E8E2D4"/>
+      <stop offset="100%" stop-color="#D4CEC0"/>
+    </linearGradient>
+    <clipPath id="mm_clip">
+      <rect x="96" y="96" width="832" height="832" rx="186"/>
+    </clipPath>
+
+  </defs>
+  <rect class="canvas-bg" x="0" y="0" width="1440" height="640" rx="18" fill="#0D1117"/>
+  <text class="sans txt-primary" x="48" y="52" font-size="28" font-weight="700" fill="#F4EFE4">macOS 13+ Menu Bar &amp; CLI Control Guide</text>
+  <text class="sans txt-muted" x="48" y="80" font-size="15" fill="#8B949E">Native AppKit NSStatusItem menu, categorized 16-pack switcher, inline volume slider, and typewriterctl CLI.</text>
+  <rect x="48.0" y="102.0" width="742.0" height="506.0" rx="16" fill="#121824" stroke="#30363D" stroke-width="1.5" filter="url(#card-shadow)"/>
+  <rect x="48.0" y="102.0" width="742.0" height="34" rx="16" fill="#202736"/>
+  <rect x="48.0" y="120.0" width="742.0" height="16" fill="#202736"/>
+  <text class="sans" x="68.0" y="124.0" font-size="12.5" fill="#8B949E">Terminal    File    Edit    Shell    Window</text>
+  <rect x="528.0" y="106.0" width="40" height="26" rx="6" fill="#3B4760" stroke="#FF9E44" stroke-opacity="0.8" stroke-width="1.1"/>
+  <g transform="translate(537.0 108.0) scale(0.021484)">
+    <rect x="96" y="106" width="832" height="832" rx="186" fill="#000000" fill-opacity="0.35"/>
+    <g clip-path="url(#mm_clip)">
+      <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#mm_bg)"/>
+      <rect x="96" y="96" width="832" height="832" rx="186" fill="url(#mm_glow)"/>
+      <rect x="228" y="340" width="492" height="492" rx="70" fill="#000000" fill-opacity="0.48"/>
+      <rect x="228" y="320" width="492" height="492" rx="70" fill="url(#mm_skirt)"/>
+      <rect x="284" y="370" width="380" height="356" rx="46" fill="url(#mm_dish)" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>
+      <g fill="none" stroke="#282D37" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="418" y1="460" x2="530" y2="460"/>
+        <line x1="406" y1="636" x2="542" y2="636"/>
+        <path d="M 474 464 L 518 492 L 422 528 L 534 564 L 430 602 L 474 632"/>
+      </g>
+      <path d="M 741.0 378.1 A 100.0 100.0 0 0 0 655.9 293.0" fill="none" stroke="#FFB35C" stroke-width="24.0" stroke-linecap="round"/>
+      <path d="M 796.5 370.3 A 156.0 156.0 0 0 0 663.7 237.5" fill="none" stroke="#FF9142" stroke-width="22.0" stroke-linecap="round"/>
+      <path d="M 851.9 362.5 A 212.0 212.0 0 0 0 671.5 182.1" fill="none" stroke="#FF7B39" stroke-width="19.0" stroke-linecap="round"/>
+      <rect x="97.5" y="97.5" width="829" height="829" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>
+    </g>
+  </g>
+  <text class="sans" x="772.0" y="124.0" font-size="12.5" text-anchor="end" fill="#B1BAC4">Wi-Fi   100%   Fri 18:30</text>
+  <rect x="72.0" y="148.0" width="368.0" height="444.0" rx="12" fill="#1F2633" stroke="#444C56" stroke-width="1.3"/>
+  <line x1="548.0" y1="134.0" x2="416.0" y2="148.0" stroke="#FF9E44" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <text class="sans" x="90.0" y="175.5" font-size="12.4" font-weight="600" fill="#8B949E">TypewriterDaemon 0.5.0 - Active</text>
+  <text class="sans" x="90.0" y="201.5" font-size="12.4" font-weight="600" fill="#8B949E">Session: 1,420 keys | 68 WPM (peak 94)</text>
+  <text class="sans" x="90.0" y="227.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Pause Sound</text>
+  <text class="mono" x="424.0" y="227.0" font-size="10.8" text-anchor="end" fill="#8B949E">^Opt+Cmd+M</text>
+  <line x1="84.0" y1="240.0" x2="428.0" y2="240.0" stroke="#30363D" stroke-width="1"/>
+  <text class="sans" x="90.0" y="259.0" font-size="11.5" fill="#8B949E">Volume</text>
+  <text class="mono" x="422.0" y="259.0" font-size="11.5" font-weight="600" text-anchor="end" fill="#B1BAC4">80%</text>
+  <rect x="90.0" y="269.0" width="332.0" height="5" rx="2.5" fill="#3A4356"/>
+  <rect x="90.0" y="269.0" width="265.6" height="5" rx="2.5" fill="#79C0FF"/>
+  <circle cx="355.6" cy="271.5" r="6.5" fill="#F4EFE4"/>
+  <line x1="84.0" y1="289.0" x2="428.0" y2="289.0" stroke="#30363D" stroke-width="1"/>
+  <rect x="80.0" y="294.0" width="352.0" height="25.0" rx="6" fill="#2856B8"/>
+  <text class="sans" x="90.0" y="311.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Sound Pack</text>
+  <text class="mono" x="424.0" y="311.0" font-size="10.8" text-anchor="end" fill="#F4EFE4">&gt;</text>
+  <text class="sans" x="90.0" y="337.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Smart Auto-Mute &amp; Media Boost</text>
+  <text class="mono" x="424.0" y="337.0" font-size="10.8" text-anchor="end" fill="#8B949E">&gt;</text>
+  <text class="sans" x="90.0" y="363.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Test Sound (Rhythm Preview)</text>
+  <text class="mono" x="424.0" y="363.0" font-size="10.8" text-anchor="end" fill="#8B949E">&gt;</text>
+  <line x1="84.0" y1="376.0" x2="428.0" y2="376.0" stroke="#30363D" stroke-width="1"/>
+  <text class="sans" x="90.0" y="398.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Preferences... (3-Tab AppKit)</text>
+  <text class="mono" x="424.0" y="398.0" font-size="10.8" text-anchor="end" fill="#8B949E">Cmd+,</text>
+  <text class="mono" x="84.0" y="424.5" font-size="11" font-weight="700" fill="#56D364">[x]</text>
+  <text class="sans" x="110.0" y="424.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Launch at Login (SMAppService)</text>
+  <text class="sans" x="90.0" y="450.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Input Monitoring Settings...</text>
+  <text class="sans" x="90.0" y="476.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Reload Config / Check Updates</text>
+  <line x1="84.0" y1="489.0" x2="428.0" y2="489.0" stroke="#30363D" stroke-width="1"/>
+  <text class="sans" x="90.0" y="511.5" font-size="12.4" font-weight="400" fill="#F4EFE4">Quit TypewriterDaemon</text>
+  <text class="mono" x="424.0" y="511.0" font-size="10.8" text-anchor="end" fill="#8B949E">Cmd+Q</text>
+  <rect x="452.0" y="261.0" width="314.0" height="294.0" rx="12" fill="#252D3D" stroke="#484F58" stroke-width="1.3"/>
+  <text class="mono" x="468.0" y="283.0" font-size="10.8" font-weight="700" fill="#FF9E44">16 SOUND PACKS (CATEGORIZED)</text>
+  <text class="sans" x="468.0" y="309.0" font-size="11.8" font-weight="600" fill="#FF9E44">* Favorites (Pin / Cycle via Hotkey)</text>
+  <text class="sans" x="468.0" y="336.0" font-size="11.8" font-weight="600" fill="#F4EFE4">  * Buckling Spring (IBM Model M)</text>
+  <text class="sans" x="468.0" y="363.0" font-size="11.8" font-weight="400" fill="#B1BAC4">Buckling &amp; Clicky: Model M DSP, MX Blue, Alps</text>
+  <text class="sans" x="468.0" y="390.0" font-size="11.8" font-weight="400" fill="#B1BAC4">Typewriter: Vintage, IBM Selectric</text>
+  <text class="sans" x="468.0" y="417.0" font-size="11.8" font-weight="400" fill="#B1BAC4">Tactile: Holy Panda, EG Oreo, Crystal Purple,</text>
+  <text class="sans" x="468.0" y="444.0" font-size="11.8" font-weight="400" fill="#8B949E">         Cherry Brown, Silent Tactile</text>
+  <text class="sans" x="468.0" y="471.0" font-size="11.8" font-weight="400" fill="#B1BAC4">Linear: Creamy Linear, MX Red, MX Black PBT</text>
+  <text class="sans" x="468.0" y="498.0" font-size="11.8" font-weight="400" fill="#B1BAC4">Topre: Topre, Topre PBT</text>
+  <text class="sans" x="468.0" y="525.0" font-size="11.8" font-weight="400" fill="#39D2C0">Custom Packs: Mechvibes v1/v2 &amp; Import...</text>
+  <rect class="card-bg stroke-teal" x="824.0" y="102.0" width="568.0" height="92.0" rx="12" fill="#161B22" stroke="#39D2C0" stroke-opacity="0.58" stroke-width="1.3"/>
+  <text class="sans fill-teal" x="840.0" y="124.0" font-size="14" font-weight="700" fill="#39D2C0">1. Live TCC, HAL Device &amp; Session Stats</text>
+  <g>
+    <rect class="badge-teal" x="840.0" y="133.0" width="276.0" height="25.0" rx="12.5" fill="#39D2C0" fill-opacity="0.14" stroke="#39D2C0" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-teal" x="853.0" y="150.0" font-size="10.5" font-weight="600" fill="#39D2C0">typewriterctl status | stats [--reset]</text>
+  </g>
+  <text class="sans txt-secondary" x="840.0" y="180.0" font-size="11.5" fill="#B1BAC4">Shows CG/HID grants, active CoreAudio HAL UID, device profile &amp; RAM-only WPM.</text>
+  <line class="stroke-teal" x1="790.0" y1="164.0" x2="822.0" y2="148.0" stroke="#39D2C0" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <rect class="card-bg stroke-blue" x="824.0" y="205.5" width="568.0" height="92.0" rx="12" fill="#161B22" stroke="#79C0FF" stroke-opacity="0.58" stroke-width="1.3"/>
+  <text class="sans fill-blue" x="840.0" y="227.5" font-size="14" font-weight="700" fill="#79C0FF">2. Global Hotkeys &amp; Inline Volume Slider</text>
+  <g>
+    <rect class="badge-blue" x="840.0" y="236.5" width="328.0" height="25.0" rx="12.5" fill="#79C0FF" fill-opacity="0.14" stroke="#79C0FF" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-blue" x="853.0" y="253.5" font-size="10.5" font-weight="600" fill="#79C0FF">typewriterctl toggle | volume 80 | set &lt;k&gt; &lt;v&gt;</text>
+  </g>
+  <text class="sans txt-secondary" x="840.0" y="283.5" font-size="11.5" fill="#B1BAC4">Default ^Opt+Cmd+M, continuous slider inside menu, and ~250 ms vnode hot-reload.</text>
+  <line class="stroke-blue" x1="790.0" y1="260.0" x2="822.0" y2="251.5" stroke="#79C0FF" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <rect class="card-bg stroke-amber" x="824.0" y="309.0" width="568.0" height="92.0" rx="12" fill="#161B22" stroke="#FF9E44" stroke-opacity="0.58" stroke-width="1.3"/>
+  <text class="sans fill-amber" x="840.0" y="331.0" font-size="14" font-weight="700" fill="#FF9E44">3. 16 Packs, Pitch/Tone EQ &amp; Low-Cut HPF</text>
+  <g>
+    <rect class="badge-amber" x="840.0" y="340.0" width="394.0" height="25.0" rx="12.5" fill="#FF9E44" fill-opacity="0.14" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-amber" x="853.0" y="357.0" font-size="10.5" font-weight="600" fill="#FF9E44">typewriterctl pack holy-panda | set pitch_semitones -1.5</text>
+  </g>
+  <text class="sans txt-secondary" x="840.0" y="387.0" font-size="11.5" fill="#B1BAC4">Model M WAV + 15 MIT DSP synths, 1.4 kHz tilt EQ, ~140 Hz HPF &amp; HAL UID profiles.</text>
+  <line class="stroke-amber" x1="790.0" y1="356.0" x2="822.0" y2="355.0" stroke="#FF9E44" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <rect class="card-bg stroke-green" x="824.0" y="412.5" width="568.0" height="92.0" rx="12" fill="#161B22" stroke="#56D364" stroke-opacity="0.58" stroke-width="1.3"/>
+  <text class="sans fill-green" x="840.0" y="434.5" font-size="14" font-weight="700" fill="#56D364">4. Smart Auto-Mute &amp; Process Object Boost</text>
+  <g>
+    <rect class="badge-green" x="840.0" y="443.5" width="309.0" height="25.0" rx="12.5" fill="#56D364" fill-opacity="0.14" stroke="#56D364" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-green" x="853.0" y="460.5" font-size="10.5" font-weight="600" fill="#56D364">typewriterctl set app_rule us.zoom.xos=mute</text>
+  </g>
+  <text class="sans txt-secondary" x="840.0" y="490.5" font-size="11.5" fill="#B1BAC4">Mutes on built-in speaker, mic, Secure Input, or bundle ID; +12 dB boost over music.</text>
+  <line class="stroke-green" x1="790.0" y1="452.0" x2="822.0" y2="458.5" stroke="#56D364" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+  <rect class="card-bg stroke-purple" x="824.0" y="516.0" width="568.0" height="92.0" rx="12" fill="#161B22" stroke="#D2A8FF" stroke-opacity="0.58" stroke-width="1.3"/>
+  <text class="sans fill-purple" x="840.0" y="538.0" font-size="14" font-weight="700" fill="#D2A8FF">5. 3-Tab AppKit Prefs &amp; SMAppService</text>
+  <g>
+    <rect class="badge-purple" x="840.0" y="547.0" width="315.0" height="25.0" rx="12.5" fill="#D2A8FF" fill-opacity="0.14" stroke="#D2A8FF" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-purple" x="853.0" y="564.0" font-size="10.5" font-weight="600" fill="#D2A8FF">Preferences Window (Cmd+,) &amp; Launch at Login</text>
+  </g>
+  <text class="sans txt-secondary" x="840.0" y="594.0" font-size="11.5" fill="#B1BAC4">Audio/Device, Rules/Hotkey Recorder &amp; Stats tabs, ExtAudioFile importer &amp; Login Item.</text>
+  <line class="stroke-purple" x1="790.0" y1="548.0" x2="822.0" y2="562.0" stroke="#D2A8FF" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>
+</svg>

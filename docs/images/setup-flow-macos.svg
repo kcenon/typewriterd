@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 460" width="1440" height="460" role="img" aria-label="macOS 13+ Universal 3-step onboarding flow">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace; }
+      .canvas-bg { fill: #0D1117; }
+      .card-bg { fill: #161B22; }
+      .sub-bg { fill: #1E2530; }
+      .hi-bg { fill: #232B38; }
+      .term-bg { fill: #0D1117; }
+      .plot-bg { fill: #0B0F14; }
+      .stroke-border { stroke: #30363D; }
+      .stroke-bright { stroke: #484F58; }
+      .txt-primary { fill: #F4EFE4; }
+      .txt-secondary { fill: #B1BAC4; }
+      .txt-muted { fill: #8B949E; }
+      .fill-amber { fill: #FF9E44; }
+      .fill-teal { fill: #39D2C0; }
+      .fill-blue { fill: #79C0FF; }
+      .fill-purple { fill: #D2A8FF; }
+      .fill-green { fill: #56D364; }
+      .stroke-amber { stroke: #FF9E44; }
+      .stroke-teal { stroke: #39D2C0; }
+      .stroke-blue { stroke: #79C0FF; }
+      .stroke-purple { stroke: #D2A8FF; }
+      .stroke-green { stroke: #56D364; }
+      .badge-amber { fill: #FF9E44; fill-opacity: 0.14; stroke: #FF9E44; stroke-opacity: 0.55; }
+      .badge-teal { fill: #39D2C0; fill-opacity: 0.14; stroke: #39D2C0; stroke-opacity: 0.55; }
+      .badge-blue { fill: #79C0FF; fill-opacity: 0.14; stroke: #79C0FF; stroke-opacity: 0.55; }
+      .badge-purple { fill: #D2A8FF; fill-opacity: 0.14; stroke: #D2A8FF; stroke-opacity: 0.55; }
+      .badge-green { fill: #56D364; fill-opacity: 0.14; stroke: #56D364; stroke-opacity: 0.55; }
+      .grid-line { stroke: #30363D; stroke-opacity: 0.25; }
+      .plot-grid { stroke: #30363D; stroke-opacity: 0.45; }
+      .plot-zero { stroke: #484F58; stroke-opacity: 0.9; }
+      @media (prefers-color-scheme: light) {
+        .canvas-bg { fill: #F6F8FA; }
+        .card-bg { fill: #FFFFFF; }
+        .sub-bg { fill: #F3F6FA; }
+        .hi-bg { fill: #FFF8F0; }
+        .term-bg { fill: #F0F3F7; }
+        .plot-bg { fill: #F8FAFC; }
+        .stroke-border { stroke: #D0D7DE; }
+        .stroke-bright { stroke: #8C959F; }
+        .txt-primary { fill: #1F2328; }
+        .txt-secondary { fill: #424A53; }
+        .txt-muted { fill: #656D76; }
+        .fill-amber { fill: #B35900; }
+        .fill-teal { fill: #0E7C7B; }
+        .fill-blue { fill: #0969DA; }
+        .fill-purple { fill: #8250DF; }
+        .fill-green { fill: #1A7F37; }
+        .stroke-amber { stroke: #C25E00; }
+        .stroke-teal { stroke: #0E7C7B; }
+        .stroke-blue { stroke: #0969DA; }
+        .stroke-purple { stroke: #8250DF; }
+        .stroke-green { stroke: #1A7F37; }
+        .badge-amber { fill: #FF9E44; fill-opacity: 0.16; stroke: #C25E00; stroke-opacity: 0.50; }
+        .badge-teal { fill: #39D2C0; fill-opacity: 0.16; stroke: #0E7C7B; stroke-opacity: 0.50; }
+        .badge-blue { fill: #79C0FF; fill-opacity: 0.18; stroke: #0969DA; stroke-opacity: 0.48; }
+        .badge-purple { fill: #D2A8FF; fill-opacity: 0.18; stroke: #8250DF; stroke-opacity: 0.48; }
+        .badge-green { fill: #56D364; fill-opacity: 0.16; stroke: #1A7F37; stroke-opacity: 0.48; }
+        .grid-line { stroke: #D0D7DE; stroke-opacity: 0.45; }
+        .plot-grid { stroke: #D0D7DE; stroke-opacity: 0.70; }
+        .plot-zero { stroke: #8C959F; stroke-opacity: 0.90; }
+      }
+    </style>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.22"/>
+    </filter>
+    
+  </defs>
+  <rect class="canvas-bg" x="0" y="0" width="1440" height="460" rx="18" fill="#0D1117"/>
+  <text class="sans txt-primary" x="48" y="54" font-size="28" font-weight="700" fill="#F4EFE4">3-Step Onboarding Flow (macOS 13+ Universal arm64 + x86_64)</text>
+  <text class="sans txt-muted" x="48" y="82" font-size="15" fill="#8B949E">From Homebrew Cask or DMG/PKG installation and Input Monitoring consent to persistent background operation.</text>
+  <rect class="card-bg stroke-amber" x="48.0" y="112.0" width="414.0" height="312.0" rx="16" fill="#161B22" stroke="#FF9E44" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-amber" x="70.0" y="132.0" width="79.0" height="26.0" rx="13.0" fill="#FF9E44" fill-opacity="0.14" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-amber" x="83.0" y="149.7" font-size="12.0" font-weight="600" fill="#FF9E44">STEP 01</text>
+  </g>
+  <text class="sans txt-primary" x="70.0" y="190.0" font-size="21" font-weight="700" fill="#F4EFE4">Install via Homebrew or DMG</text>
+  <text class="sans txt-secondary" x="70.0" y="218.0" font-size="13.2" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="70.0" dy="0">Install via Homebrew Tap, drag TypewriterDaemon.app</tspan><tspan x="70.0" dy="19.5">from the .dmg to /Applications, or run the .pkg</tspan><tspan x="70.0" dy="19.5">installer (includes /usr/local/bin/typewriterctl).</tspan></text>
+  <rect class="term-bg stroke-border" x="70.0" y="282.0" width="370.0" height="70" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-amber" x="80.0" y="302.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#FF9E44"><tspan x="80.0" dy="0">brew install --cask kcenon/tap/typewriterdaemon</tspan><tspan x="80.0" dy="18.5">xattr -dr com.apple.quarantine \</tspan><tspan x="80.0" dy="18.5">  /Applications/TypewriterDaemon.app</tspan></text>
+  <text class="sans txt-muted" x="70.0" y="374.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#8B949E"><tspan x="70.0" dy="0">Standard releases bundle 64 IBM Model M WAVs + 15 MIT</tspan><tspan x="70.0" dy="18.0">built-in DSP synthesizers.</tspan></text>
+  <g>
+    <line class="stroke-bright" x1="470.0" y1="268.0" x2="498.5" y2="268.0" stroke="#484F58" stroke-width="3.0" stroke-linecap="round"/>
+    <polygon class="txt-muted" points="505.0,268.0 496.0,272.3 496.0,263.7" fill="#484F58"/>
+  </g>
+  <rect class="card-bg stroke-teal" x="513.0" y="112.0" width="414.0" height="312.0" rx="16" fill="#161B22" stroke="#39D2C0" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-teal" x="535.0" y="132.0" width="79.0" height="26.0" rx="13.0" fill="#39D2C0" fill-opacity="0.14" stroke="#39D2C0" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-teal" x="548.0" y="149.7" font-size="12.0" font-weight="600" fill="#39D2C0">STEP 02</text>
+  </g>
+  <text class="sans txt-primary" x="535.0" y="190.0" font-size="21" font-weight="700" fill="#F4EFE4">Grant Input Monitoring</text>
+  <text class="sans txt-secondary" x="535.0" y="218.0" font-size="13.2" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="535.0" dy="0">Launch TypewriterDaemon.app and enable it under</tspan><tspan x="535.0" dy="19.5">System Settings &gt; Privacy &amp; Security &gt; Input</tspan><tspan x="535.0" dy="19.5">Monitoring (passive observer; zero keystroke logging).</tspan></text>
+  <rect class="term-bg stroke-border" x="535.0" y="282.0" width="370.0" height="70" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-teal" x="545.0" y="302.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#39D2C0"><tspan x="545.0" dy="0">/Applications/TypewriterDaemon.app/Contents/MacOS/</tspan><tspan x="545.0" dy="18.5">  typewriterd --check-permissions</tspan><tspan x="545.0" dy="18.5"># Expected: CG=granted HID=granted</tspan></text>
+  <text class="sans txt-muted" x="535.0" y="374.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#8B949E"><tspan x="535.0" dy="0">Attaches CGEventTap + IOHIDManager automatically within</tspan><tspan x="535.0" dy="18.0">2 seconds with zero daemon restart.</tspan></text>
+  <g>
+    <line class="stroke-bright" x1="935.0" y1="268.0" x2="963.5" y2="268.0" stroke="#484F58" stroke-width="3.0" stroke-linecap="round"/>
+    <polygon class="txt-muted" points="970.0,268.0 961.0,272.3 961.0,263.7" fill="#484F58"/>
+  </g>
+  <rect class="card-bg stroke-green" x="978.0" y="112.0" width="414.0" height="312.0" rx="16" fill="#161B22" stroke="#56D364" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>
+  <g>
+    <rect class="badge-green" x="1000.0" y="132.0" width="79.0" height="26.0" rx="13.0" fill="#56D364" fill-opacity="0.14" stroke="#56D364" stroke-opacity="0.55" stroke-width="1.2"/>
+    
+    <text class="mono fill-green" x="1013.0" y="149.7" font-size="12.0" font-weight="600" fill="#56D364">STEP 03</text>
+  </g>
+  <text class="sans txt-primary" x="1000.0" y="190.0" font-size="21" font-weight="700" fill="#F4EFE4">Type Anywhere &amp; Auto-Start</text>
+  <text class="sans txt-secondary" x="1000.0" y="218.0" font-size="13.2" font-weight="400" text-anchor="start" fill="#B1BAC4"><tspan x="1000.0" dy="0">Control sound packs, volume, and hotkeys from the</tspan><tspan x="1000.0" dy="19.5">menu bar or typewriterctl. Toggle Launch at Login</tspan><tspan x="1000.0" dy="19.5">to start cleanly via SMAppService.</tspan></text>
+  <rect class="term-bg stroke-border" x="1000.0" y="282.0" width="370.0" height="70" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>
+  <text class="mono fill-green" x="1010.0" y="302.0" font-size="10.8" font-weight="500" text-anchor="start" fill="#56D364"><tspan x="1010.0" dy="0">typewriterctl status</tspan><tspan x="1010.0" dy="18.5">typewriterctl pack holy-panda</tspan><tspan x="1010.0" dy="18.5">typewriterctl test preview</tspan></text>
+  <text class="sans txt-muted" x="1000.0" y="374.0" font-size="12.0" font-weight="400" text-anchor="start" fill="#8B949E"><tspan x="1000.0" dy="0">Auto-pauses during Secure Event Input &amp; suspends</tspan><tspan x="1000.0" dy="18.0">CoreAudio automatically when idle.</tspan></text>
+</svg>

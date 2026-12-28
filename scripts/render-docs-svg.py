@@ -1342,6 +1342,532 @@ def write_svg(out_path: str, content: str) -> None:
     print(f"Rendered {out_path} ({len(content):,} bytes)")
 
 
+def render_single_os_setup_flow(
+    out_path: str,
+    aria: str,
+    title: str,
+    subtitle: str,
+    steps: list[dict],
+) -> None:
+    w, h = 1440, 460
+    parts = [svg_header(w, h, aria)]
+    parts.append(
+        f'  <text class="sans txt-primary" x="48" y="54" font-size="28" font-weight="700" fill="#F4EFE4">{esc(title)}</text>\n'
+    )
+    parts.append(
+        f'  <text class="sans txt-muted" x="48" y="82" font-size="15" fill="#8B949E">{esc(subtitle)}</text>\n'
+    )
+
+    card_w = 414.0
+    card_h = 312.0
+    card_y = 112.0
+    gap = 51.0
+
+    for idx, step in enumerate(steps):
+        cx = 48.0 + idx * (card_w + gap)
+        acc = step["accent"]
+        hex_c = step["accent_hex"]
+        parts.append(
+            f'  <rect class="card-bg stroke-{acc}" x="{cx:.1f}" y="{card_y:.1f}" width="{card_w:.1f}" height="{card_h:.1f}" '
+            f'rx="16" fill="#161B22" stroke="{hex_c}" stroke-opacity="0.65" stroke-width="1.6" filter="url(#card-shadow)"/>\n'
+        )
+        badge_svg, _ = draw_badge(step["num"], cx + 22.0, card_y + 20.0, acc, font_size=12.0)
+        parts.append(badge_svg)
+        parts.append(
+            f'  <text class="sans txt-primary" x="{cx + 22.0:.1f}" y="{card_y + 78.0:.1f}" font-size="21" '
+            f'font-weight="700" fill="#F4EFE4">{esc(step["title"])}</text>\n'
+        )
+        parts.append(
+            draw_multiline_text(
+                step["body"],
+                x=cx + 22.0,
+                y=card_y + 106.0,
+                line_height=19.5,
+                cls="sans txt-secondary",
+                font_size=13.2,
+                fill="#B1BAC4",
+            )
+        )
+        parts.append(
+            f'  <rect class="term-bg stroke-border" x="{cx + 22.0:.1f}" y="{card_y + 170.0:.1f}" width="{card_w - 44.0:.1f}" '
+            f'height="70" rx="8" fill="#0D1117" stroke="#30363D" stroke-width="1.0"/>\n'
+        )
+        parts.append(
+            draw_multiline_text(
+                step["cmd"],
+                x=cx + 32.0,
+                y=card_y + 190.0,
+                line_height=18.5,
+                cls=f"mono fill-{acc}",
+                font_size=10.8,
+                fill=hex_c,
+                weight="500",
+            )
+        )
+        parts.append(
+            draw_multiline_text(
+                step["detail"],
+                x=cx + 22.0,
+                y=card_y + 262.0,
+                line_height=18.0,
+                cls="sans txt-muted",
+                font_size=12.0,
+                fill="#8B949E",
+            )
+        )
+        if idx < len(steps) - 1:
+            parts.append(
+                draw_arrow(
+                    cx + card_w + 8.0,
+                    card_y + card_h / 2.0,
+                    cx + card_w + gap - 8.0,
+                    card_y + card_h / 2.0,
+                    "border",
+                    stroke_width=3.0,
+                )
+            )
+    parts.append("</svg>\n")
+    write_svg(out_path, "".join(parts))
+
+
+def render_setup_flow_macos(out_path: str) -> None:
+    render_single_os_setup_flow(
+        out_path=out_path,
+        aria="macOS 13+ Universal 3-step onboarding flow",
+        title="3-Step Onboarding Flow (macOS 13+ Universal arm64 + x86_64)",
+        subtitle="From Homebrew Cask or DMG/PKG installation and Input Monitoring consent to persistent background operation.",
+        steps=[
+            {
+                "num": "STEP 01",
+                "title": "Install via Homebrew or DMG",
+                "accent": "amber",
+                "accent_hex": "#FF9E44",
+                "body": [
+                    "Install via Homebrew Tap, drag TypewriterDaemon.app",
+                    "from the .dmg to /Applications, or run the .pkg",
+                    "installer (includes /usr/local/bin/typewriterctl).",
+                ],
+                "cmd": [
+                    "brew install --cask kcenon/tap/typewriterdaemon",
+                    "xattr -dr com.apple.quarantine \\",
+                    "  /Applications/TypewriterDaemon.app",
+                ],
+                "detail": [
+                    "Standard releases bundle 64 IBM Model M WAVs + 15 MIT",
+                    "built-in DSP synthesizers.",
+                ],
+            },
+            {
+                "num": "STEP 02",
+                "title": "Grant Input Monitoring",
+                "accent": "teal",
+                "accent_hex": "#39D2C0",
+                "body": [
+                    "Launch TypewriterDaemon.app and enable it under",
+                    "System Settings > Privacy & Security > Input",
+                    "Monitoring (passive observer; zero keystroke logging).",
+                ],
+                "cmd": [
+                    "/Applications/TypewriterDaemon.app/Contents/MacOS/",
+                    "  typewriterd --check-permissions",
+                    "# Expected: CG=granted HID=granted",
+                ],
+                "detail": [
+                    "Attaches CGEventTap + IOHIDManager automatically within",
+                    "2 seconds with zero daemon restart.",
+                ],
+            },
+            {
+                "num": "STEP 03",
+                "title": "Type Anywhere & Auto-Start",
+                "accent": "green",
+                "accent_hex": "#56D364",
+                "body": [
+                    "Control sound packs, volume, and hotkeys from the",
+                    "menu bar or typewriterctl. Toggle Launch at Login",
+                    "to start cleanly via SMAppService.",
+                ],
+                "cmd": [
+                    "typewriterctl status",
+                    "typewriterctl pack holy-panda",
+                    "typewriterctl test preview",
+                ],
+                "detail": [
+                    "Auto-pauses during Secure Event Input & suspends",
+                    "CoreAudio automatically when idle.",
+                ],
+            },
+        ],
+    )
+
+
+def render_setup_flow_windows(out_path: str) -> None:
+    render_single_os_setup_flow(
+        out_path=out_path,
+        aria="Windows 10 and 11 x64 3-step onboarding flow",
+        title="3-Step Onboarding Flow (Windows 10/11 x64)",
+        subtitle="Per-user installation without admin rights, zero-prompt passive RawInput, and native Win32 system tray.",
+        steps=[
+            {
+                "num": "STEP 01",
+                "title": "Install via Setup EXE or WinGet",
+                "accent": "amber",
+                "accent_hex": "#FF9E44",
+                "body": [
+                    "Run the per-user Setup EXE (GUI or --silent), install",
+                    "via WinGet, or extract the portable .zip anywhere.",
+                    "Installs to %LOCALAPPDATA%\\Programs\\TypewriterDaemon.",
+                ],
+                "cmd": [
+                    ".\\TypewriterDaemon-0.5.0-windows-x64-setup.exe",
+                    "# Silent: --silent  |  Or via WinGet:",
+                    "winget install kcenon.TypewriterDaemon",
+                ],
+                "detail": [
+                    "Bundles 64 IBM Model M WAVs + 15 MIT DSP synths, User",
+                    "PATH, Start Menu, and Installed Apps uninstall.exe.",
+                ],
+            },
+            {
+                "num": "STEP 02",
+                "title": "Zero-Prompt RawInput & UIPI",
+                "accent": "teal",
+                "accent_hex": "#39D2C0",
+                "body": [
+                    "Passive RawInput (RIDEV_INPUTSINK) works immediately",
+                    "with zero admin rights and zero OS privacy toggles.",
+                    "Verify hardware audio and security state anytime.",
+                ],
+                "cmd": [
+                    "typewriterd.exe --check-permissions",
+                    "# input_monitoring_raw_input=granted",
+                    "typewriterd.exe --self-test-audio",
+                ],
+                "detail": [
+                    "Auto-pauses on UAC Secure Desktop & elevated Admin",
+                    "windows (UIPI) without blocking normal typing.",
+                ],
+            },
+            {
+                "num": "STEP 03",
+                "title": "Tray Controls & Named Pipe CLI",
+                "accent": "green",
+                "accent_hex": "#56D364",
+                "body": [
+                    "Left-click the tray keycap icon for the Volume Flyout",
+                    "or right-click for the EN/KO menu and 3-tab Win32",
+                    "Preferences. Auto-starts via HKCU\\...\\Run.",
+                ],
+                "cmd": [
+                    "typewriterctl.exe status",
+                    "typewriterctl.exe pack holy-panda",
+                    "typewriterctl.exe set app_rule Zoom.exe=mute",
+                ],
+                "detail": [
+                    "Default mute hotkey: Ctrl+Alt+Shift+M. WASAPI",
+                    "Shared Mode suspends cleanly when idle.",
+                ],
+            },
+        ],
+    )
+
+
+def render_menubar_macos(out_path: str) -> None:
+    w, h = 1440, 640
+    extra_defs = svg_app_icon_defs("mm")
+    parts = [svg_header(w, h, "macOS 13+ Menu Bar, AppKit Preferences, and CLI Control Guide", extra_defs)]
+
+    parts.append(
+        '  <text class="sans txt-primary" x="48" y="52" font-size="28" font-weight="700" fill="#F4EFE4">'
+        'macOS 13+ Menu Bar &amp; CLI Control Guide</text>\n'
+    )
+    parts.append(
+        '  <text class="sans txt-muted" x="48" y="80" font-size="15" fill="#8B949E">'
+        'Native AppKit NSStatusItem menu, categorized 16-pack switcher, inline volume slider, and typewriterctl CLI.</text>\n'
+    )
+
+    stage_x, stage_y, stage_w, stage_h = 48.0, 102.0, 742.0, 506.0
+    parts.append(
+        f'  <rect x="{stage_x:.1f}" y="{stage_y:.1f}" width="{stage_w:.1f}" height="{stage_h:.1f}" rx="16" '
+        f'fill="#121824" stroke="#30363D" stroke-width="1.5" filter="url(#card-shadow)"/>\n'
+    )
+
+    # Top macOS menu bar strip
+    parts.append(
+        f'  <rect x="{stage_x:.1f}" y="{stage_y:.1f}" width="{stage_w:.1f}" height="34" rx="16" fill="#202736"/>\n'
+    )
+    parts.append(
+        f'  <rect x="{stage_x:.1f}" y="{stage_y + 18.0:.1f}" width="{stage_w:.1f}" height="16" fill="#202736"/>\n'
+    )
+    parts.append(
+        f'  <text class="sans" x="{stage_x + 20.0:.1f}" y="{stage_y + 22.0:.1f}" font-size="12.5" fill="#8B949E">'
+        f'Terminal    File    Edit    Shell    Window</text>\n'
+    )
+    pill_x = stage_x + 480.0
+    parts.append(
+        f'  <rect x="{pill_x:.1f}" y="{stage_y + 4.0:.1f}" width="40" height="26" rx="6" fill="#3B4760" '
+        f'stroke="#FF9E44" stroke-opacity="0.8" stroke-width="1.1"/>\n'
+    )
+    parts.append(svg_app_icon_group(pill_x + 9.0, stage_y + 6.0, 22.0, "mm"))
+    parts.append(
+        f'  <text class="sans" x="{stage_x + stage_w - 18.0:.1f}" y="{stage_y + 22.0:.1f}" font-size="12.5" '
+        f'text-anchor="end" fill="#B1BAC4">Wi-Fi   100%   Fri 18:30</text>\n'
+    )
+
+    # Main Dropdown
+    mx, my, mw, mh = stage_x + 24.0, stage_y + 46.0, 368.0, 444.0
+    parts.append(
+        f'  <rect x="{mx:.1f}" y="{my:.1f}" width="{mw:.1f}" height="{mh:.1f}" rx="12" '
+        f'fill="#1F2633" stroke="#444C56" stroke-width="1.3"/>\n'
+    )
+    parts.append(
+        f'  <line x1="{pill_x + 20.0:.1f}" y1="{stage_y + 32.0:.1f}" x2="{mx + mw - 24.0:.1f}" y2="{my:.1f}" '
+        f'stroke="#FF9E44" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>\n'
+    )
+    entries = [
+        ("TypewriterDaemon 0.5.0 - Active", "", "hdr"),
+        ("Session: 1,420 keys | 68 WPM (peak 94)", "", "hdr"),
+        ("Pause Sound", "^Opt+Cmd+M", "norm"),
+        ("", "", "sep"),
+        ("Volume", "80%", "slider"),
+        ("", "", "sep"),
+        ("Sound Pack", ">", "sel"),
+        ("Smart Auto-Mute & Media Boost", ">", "norm"),
+        ("Test Sound (Rhythm Preview)", ">", "norm"),
+        ("", "", "sep"),
+        ("Preferences... (3-Tab AppKit)", "Cmd+,", "norm"),
+        ("Launch at Login (SMAppService)", "", "chk"),
+        ("Input Monitoring Settings...", "", "norm"),
+        ("Reload Config / Check Updates", "", "norm"),
+        ("", "", "sep"),
+        ("Quit TypewriterDaemon", "Cmd+Q", "norm"),
+    ]
+    cy = my + 10.0
+    sp_mid_y = my + 165.0
+    for label, trailing, kind in entries:
+        if kind == "sep":
+            parts.append(f'  <line x1="{mx + 12.0:.1f}" y1="{cy + 4.0:.1f}" x2="{mx + mw - 12.0:.1f}" y2="{cy + 4.0:.1f}" stroke="#30363D" stroke-width="1"/>\n')
+            cy += 9.0
+            continue
+        if kind == "slider":
+            parts.append(f'  <text class="sans" x="{mx + 18.0:.1f}" y="{cy + 14.0:.1f}" font-size="11.5" fill="#8B949E">Volume</text>\n')
+            parts.append(f'  <text class="mono" x="{mx + mw - 18.0:.1f}" y="{cy + 14.0:.1f}" font-size="11.5" font-weight="600" text-anchor="end" fill="#B1BAC4">80%</text>\n')
+            tr_w = mw - 36.0
+            parts.append(f'  <rect x="{mx + 18.0:.1f}" y="{cy + 24.0:.1f}" width="{tr_w:.1f}" height="5" rx="2.5" fill="#3A4356"/>\n')
+            parts.append(f'  <rect x="{mx + 18.0:.1f}" y="{cy + 24.0:.1f}" width="{tr_w * 0.80:.1f}" height="5" rx="2.5" fill="#79C0FF"/>\n')
+            parts.append(f'  <circle cx="{mx + 18.0 + tr_w * 0.80:.1f}" cy="{cy + 26.5:.1f}" r="6.5" fill="#F4EFE4"/>\n')
+            cy += 40.0
+            continue
+        row_h = 26.0
+        if kind == "sel":
+            sp_mid_y = cy + row_h / 2.0
+            parts.append(f'  <rect x="{mx + 8.0:.1f}" y="{cy:.1f}" width="{mw - 16.0:.1f}" height="{row_h - 1.0:.1f}" rx="6" fill="#2856B8"/>\n')
+        if kind == "chk":
+            parts.append(f'  <text class="mono" x="{mx + 12.0:.1f}" y="{cy + 17.5:.1f}" font-size="11" font-weight="700" fill="#56D364">[x]</text>\n')
+        tfill = "#8B949E" if kind == "hdr" else "#F4EFE4"
+        tfw = "600" if kind == "hdr" else "400"
+        tx_l = mx + 38.0 if kind == "chk" else mx + 18.0
+        parts.append(f'  <text class="sans" x="{tx_l:.1f}" y="{cy + 17.5:.1f}" font-size="12.4" font-weight="{tfw}" fill="{tfill}">{esc(label)}</text>\n')
+        if trailing:
+            parts.append(f'  <text class="mono" x="{mx + mw - 16.0:.1f}" y="{cy + 17.0:.1f}" font-size="10.8" text-anchor="end" fill="{"#F4EFE4" if kind == "sel" else "#8B949E"}">{esc(trailing)}</text>\n')
+        cy += row_h
+
+    # Categorized 16-Pack Submenu Card
+    sx, sy, sw, sh = mx + mw + 12.0, sp_mid_y - 46.0, 314.0, 294.0
+    parts.append(
+        f'  <rect x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sh:.1f}" rx="12" '
+        f'fill="#252D3D" stroke="#484F58" stroke-width="1.3"/>\n'
+    )
+    parts.append(
+        f'  <text class="mono" x="{sx + 16.0:.1f}" y="{sy + 22.0:.1f}" font-size="10.8" font-weight="700" fill="#FF9E44">'
+        f'16 SOUND PACKS (CATEGORIZED)</text>\n'
+    )
+    sub_rows = [
+        ("* Favorites (Pin / Cycle via Hotkey)", "#FF9E44", True),
+        ("  * Buckling Spring (IBM Model M)", "#F4EFE4", True),
+        ("Buckling & Clicky: Model M DSP, MX Blue, Alps", "#B1BAC4", False),
+        ("Typewriter: Vintage, IBM Selectric", "#B1BAC4", False),
+        ("Tactile: Holy Panda, EG Oreo, Crystal Purple,", "#B1BAC4", False),
+        ("         Cherry Brown, Silent Tactile", "#8B949E", False),
+        ("Linear: Creamy Linear, MX Red, MX Black PBT", "#B1BAC4", False),
+        ("Topre: Topre, Topre PBT", "#B1BAC4", False),
+        ("Custom Packs: Mechvibes v1/v2 & Import...", "#39D2C0", False),
+    ]
+    ry = sy + 48.0
+    for txt, col, bold in sub_rows:
+        parts.append(
+            f'  <text class="sans" x="{sx + 16.0:.1f}" y="{ry:.1f}" font-size="11.8" '
+            f'font-weight="{"600" if bold else "400"}" fill="{col}">{esc(txt)}</text>\n'
+        )
+        ry += 27.0
+
+    # Right Column: 5 macOS Callouts
+    call_x, call_w = 824.0, 568.0
+    callouts = [
+        ("1. Live TCC, HAL Device & Session Stats", "typewriterctl status | stats [--reset]", "Shows CG/HID grants, active CoreAudio HAL UID, device profile & RAM-only WPM.", "teal", "#39D2C0"),
+        ("2. Global Hotkeys & Inline Volume Slider", "typewriterctl toggle | volume 80 | set <k> <v>", "Default ^Opt+Cmd+M, continuous slider inside menu, and ~250 ms vnode hot-reload.", "blue", "#79C0FF"),
+        ("3. 16 Packs, Pitch/Tone EQ & Low-Cut HPF", "typewriterctl pack holy-panda | set pitch_semitones -1.5", "Model M WAV + 15 MIT DSP synths, 1.4 kHz tilt EQ, ~140 Hz HPF & HAL UID profiles.", "amber", "#FF9E44"),
+        ("4. Smart Auto-Mute & Process Object Boost", "typewriterctl set app_rule us.zoom.xos=mute", "Mutes on built-in speaker, mic, Secure Input, or bundle ID; +12 dB boost over music.", "green", "#56D364"),
+        ("5. 3-Tab AppKit Prefs & SMAppService", "Preferences Window (Cmd+,) & Launch at Login", "Audio/Device, Rules/Hotkey Recorder & Stats tabs, ExtAudioFile importer & Login Item.", "purple", "#D2A8FF"),
+    ]
+    cy = 102.0
+    ch = 92.0
+    for idx, (title, cmd, desc, acc, hex_c) in enumerate(callouts):
+        parts.append(f'  <rect class="card-bg stroke-{acc}" x="{call_x:.1f}" y="{cy:.1f}" width="{call_w:.1f}" height="{ch:.1f}" rx="12" fill="#161B22" stroke="{hex_c}" stroke-opacity="0.58" stroke-width="1.3"/>\n')
+        parts.append(f'  <text class="sans fill-{acc}" x="{call_x + 16.0:.1f}" y="{cy + 22.0:.1f}" font-size="14" font-weight="700" fill="{hex_c}">{esc(title)}</text>\n')
+        b_svg, _ = draw_badge(cmd, call_x + 16.0, cy + 31.0, acc, font_size=10.5)
+        parts.append(b_svg)
+        parts.append(f'  <text class="sans txt-secondary" x="{call_x + 16.0:.1f}" y="{cy + 78.0:.1f}" font-size="11.5" fill="#B1BAC4">{esc(desc)}</text>\n')
+        src_y = stage_y + 62.0 + idx * 96.0
+        parts.append(f'  <line class="stroke-{acc}" x1="{stage_x + stage_w:.1f}" y1="{src_y:.1f}" x2="{call_x - 2.0:.1f}" y2="{cy + ch / 2.0:.1f}" stroke="{hex_c}" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>\n')
+        cy += ch + 11.5
+
+    parts.append("</svg>\n")
+    write_svg(out_path, "".join(parts))
+
+
+def render_tray_windows(out_path: str) -> None:
+    w, h = 1440, 640
+    extra_defs = svg_app_icon_defs("tw")
+    parts = [svg_header(w, h, "Windows 10 and 11 System Tray, Volume Flyout, and CLI Control Guide", extra_defs)]
+
+    parts.append(
+        '  <text class="sans txt-primary" x="48" y="52" font-size="28" font-weight="700" fill="#F4EFE4">'
+        'Windows 10/11 System Tray, Volume Flyout &amp; CLI Guide</text>\n'
+    )
+    parts.append(
+        '  <text class="sans txt-muted" x="48" y="80" font-size="15" fill="#8B949E">'
+        'Native Win32 Shell_NotifyIconW tray, left-click volume flyout, 3-tab Common Controls v6 Preferences, and Named Pipe CLI.</text>\n'
+    )
+
+    stage_x, stage_y, stage_w, stage_h = 48.0, 102.0, 742.0, 506.0
+    parts.append(
+        f'  <rect x="{stage_x:.1f}" y="{stage_y:.1f}" width="{stage_w:.1f}" height="{stage_h:.1f}" rx="16" '
+        f'fill="#121824" stroke="#30363D" stroke-width="1.5" filter="url(#card-shadow)"/>\n'
+    )
+
+    # Left: Right-Click Localized Context Menu
+    mx, my, mw, mh = stage_x + 22.0, stage_y + 18.0, 368.0, 420.0
+    parts.append(
+        f'  <rect x="{mx:.1f}" y="{my:.1f}" width="{mw:.1f}" height="{mh:.1f}" rx="12" '
+        f'fill="#1F2633" stroke="#444C56" stroke-width="1.3"/>\n'
+    )
+    parts.append(
+        f'  <text class="mono" x="{mx + 16.0:.1f}" y="{my + 22.0:.1f}" font-size="10.8" font-weight="700" fill="#79C0FF">'
+        f'RIGHT-CLICK TRAY CONTEXT MENU (EN / KO)</text>\n'
+    )
+    win_entries = [
+        ("TypewriterDaemon 0.5.0 - Active", "", "hdr"),
+        ("Session: 1,420 keys | 68 WPM (peak 94)", "", "hdr"),
+        ("Pause Sound", "Ctrl+Alt+Shift+M", "norm"),
+        ("", "", "sep"),
+        ("Sound Pack (16 built-in)", ">", "sel"),
+        ("Smart Auto-Mute & Media Boost", ">", "norm"),
+        ("Test Sound (Rhythm Preview)", ">", "norm"),
+        ("", "", "sep"),
+        ("Preferences... (3-Tab Win32)", "", "norm"),
+        ("Launch at Login (HKCU\\...\\Run)", "", "chk"),
+        ("Open Packs Folder (%APPDATA%)", "", "norm"),
+        ("Reload Config / Check Updates", "", "norm"),
+        ("", "", "sep"),
+        ("Quit TypewriterDaemon", "", "norm"),
+    ]
+    cy = my + 34.0
+    for label, trailing, kind in win_entries:
+        if kind == "sep":
+            parts.append(f'  <line x1="{mx + 12.0:.1f}" y1="{cy + 4.0:.1f}" x2="{mx + mw - 12.0:.1f}" y2="{cy + 4.0:.1f}" stroke="#30363D" stroke-width="1"/>\n')
+            cy += 9.0
+            continue
+        row_h = 26.5
+        if kind == "sel":
+            parts.append(f'  <rect x="{mx + 8.0:.1f}" y="{cy:.1f}" width="{mw - 16.0:.1f}" height="{row_h - 1.0:.1f}" rx="6" fill="#2856B8"/>\n')
+        if kind == "chk":
+            parts.append(f'  <text class="mono" x="{mx + 12.0:.1f}" y="{cy + 18.0:.1f}" font-size="11" font-weight="700" fill="#56D364">[x]</text>\n')
+        tfill = "#8B949E" if kind == "hdr" else "#F4EFE4"
+        tfw = "600" if kind == "hdr" else "400"
+        tx_l = mx + 38.0 if kind == "chk" else mx + 16.0
+        parts.append(f'  <text class="sans" x="{tx_l:.1f}" y="{cy + 18.0:.1f}" font-size="12.2" font-weight="{tfw}" fill="{tfill}">{esc(label)}</text>\n')
+        if trailing:
+            parts.append(f'  <text class="mono" x="{mx + mw - 14.0:.1f}" y="{cy + 17.5:.1f}" font-size="10.2" text-anchor="end" fill="{"#F4EFE4" if kind == "sel" else "#8B949E"}">{esc(trailing)}</text>\n')
+        cy += row_h
+
+    # Right-top: Sound Pack Submenu & UIPI Status Card
+    sx, sy, sw, sh = mx + mw + 14.0, my, 316.0, 268.0
+    parts.append(
+        f'  <rect x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sh:.1f}" rx="12" '
+        f'fill="#252D3D" stroke="#484F58" stroke-width="1.3"/>\n'
+    )
+    parts.append(
+        f'  <text class="mono" x="{sx + 16.0:.1f}" y="{sy + 22.0:.1f}" font-size="10.8" font-weight="700" fill="#FF9E44">'
+        f'16 SOUND PACKS + UIPI STATUS</text>\n'
+    )
+    wsub = [
+        ("* Favorites: Buckling (IBM Model M)", "#F4EFE4", True),
+        ("Buckling & Clicky: DSP, MX Blue, Alps", "#B1BAC4", False),
+        ("Typewriter: Vintage, IBM Selectric", "#B1BAC4", False),
+        ("Tactile: Holy Panda, Oreo, Crystal, Brown", "#B1BAC4", False),
+        ("Linear / Topre: MX Red, Black PBT, Topre", "#B1BAC4", False),
+        ("Import Pack... (IFileOpenDialog + MF)", "#39D2C0", False),
+    ]
+    ry = sy + 48.0
+    for txt, col, bold in wsub:
+        parts.append(f'  <text class="sans" x="{sx + 16.0:.1f}" y="{ry:.1f}" font-size="11.6" font-weight="{"600" if bold else "400"}" fill="{col}">{esc(txt)}</text>\n')
+        ry += 25.0
+    parts.append(f'  <rect x="{sx + 14.0:.1f}" y="{sy + 206.0:.1f}" width="{sw - 28.0:.1f}" height="48" rx="8" fill="#1C2331" stroke="#FF9E44" stroke-opacity="0.55" stroke-width="1"/>\n')
+    parts.append(f'  <text class="mono" x="{sx + 24.0:.1f}" y="{sy + 225.0:.1f}" font-size="10.5" font-weight="700" fill="#FF9E44">UIPI Auto-Pause Notice</text>\n')
+    parts.append(f'  <text class="sans" x="{sx + 24.0:.1f}" y="{sy + 243.0:.1f}" font-size="10.8" fill="#B1BAC4">Shows "Paused (Elevated App / UIPI)" on Admin apps.</text>\n')
+
+    # Right-bottom: Left-Click Volume Slider Flyout
+    fy, fh = sy + sh + 14.0, 138.0
+    parts.append(
+        f'  <rect x="{sx:.1f}" y="{fy:.1f}" width="{sw:.1f}" height="{fh:.1f}" rx="12" '
+        f'fill="#232B38" stroke="#39D2C0" stroke-opacity="0.7" stroke-width="1.3"/>\n'
+    )
+    parts.append(f'  <text class="mono" x="{sx + 16.0:.1f}" y="{fy + 24.0:.1f}" font-size="10.8" font-weight="700" fill="#39D2C0">LEFT-CLICK VOLUME SLIDER FLYOUT</text>\n')
+    parts.append(f'  <text class="sans" x="{sx + 16.0:.1f}" y="{fy + 50.0:.1f}" font-size="12.5" fill="#F4EFE4">Master Volume (WASAPI Shared)</text>\n')
+    parts.append(f'  <text class="mono" x="{sx + sw - 16.0:.1f}" y="{fy + 50.0:.1f}" font-size="12.5" font-weight="700" text-anchor="end" fill="#39D2C0">80%</text>\n')
+    ftr_w = sw - 32.0
+    parts.append(f'  <rect x="{sx + 16.0:.1f}" y="{fy + 68.0:.1f}" width="{ftr_w:.1f}" height="6" rx="3" fill="#3A4356"/>\n')
+    parts.append(f'  <rect x="{sx + 16.0:.1f}" y="{fy + 68.0:.1f}" width="{ftr_w * 0.80:.1f}" height="6" rx="3" fill="#39D2C0"/>\n')
+    parts.append(f'  <circle cx="{sx + 16.0 + ftr_w * 0.80:.1f}" cy="{fy + 71.0:.1f}" r="7.5" fill="#F4EFE4"/>\n')
+    parts.append(f'  <text class="sans" x="{sx + 16.0:.1f}" y="{fy + 104.0:.1f}" font-size="11.2" fill="#8B949E">Drag or mouse-wheel; saves live to %APPDATA%</text>\n')
+    parts.append(f'  <text class="sans" x="{sx + 16.0:.1f}" y="{fy + 120.0:.1f}" font-size="11.2" fill="#8B949E">config.json and active WASAPI endpoint profile.</text>\n')
+
+    # Bottom Windows 11 Taskbar
+    tby = stage_y + stage_h - 52.0
+    parts.append(f'  <rect x="{stage_x + 14.0:.1f}" y="{tby:.1f}" width="{stage_w - 28.0:.1f}" height="38" rx="8" fill="#1C2331" stroke="#343D4F" stroke-width="1"/>\n')
+    parts.append(f'  <text class="sans" x="{stage_x + 30.0:.1f}" y="{tby + 23.0:.1f}" font-size="12" fill="#8B949E">Windows 11 Taskbar   |   TypewriterDaemon (System Tray)</text>\n')
+    wicon_x = stage_x + stage_w - 178.0
+    parts.append(f'  <rect x="{wicon_x:.1f}" y="{tby + 5.0:.1f}" width="34" height="28" rx="6" fill="#3B4760" stroke="#39D2C0" stroke-opacity="0.85" stroke-width="1.1"/>\n')
+    parts.append(svg_app_icon_group(wicon_x + 7.0, tby + 9.0, 20.0, "tw"))
+    parts.append(f'  <text class="sans" x="{stage_x + stage_w - 28.0:.1f}" y="{tby + 23.0:.1f}" font-size="12" text-anchor="end" fill="#B1BAC4">KOR   11:30 AM</text>\n')
+    parts.append(f'  <line x1="{wicon_x + 17.0:.1f}" y1="{fy + fh:.1f}" x2="{wicon_x + 17.0:.1f}" y2="{tby + 4.0:.1f}" stroke="#39D2C0" stroke-opacity="0.65" stroke-width="1.4" stroke-dasharray="3 3"/>\n')
+
+    # Right Column: 5 Windows Callouts
+    call_x, call_w = 824.0, 568.0
+    callouts = [
+        ("1. RawInput, UIPI & Session Stats", "typewriterctl.exe status | stats [--reset]", "Reports RawInput/Secure Desktop/UIPI state, WASAPI endpoint UID & RAM-only WPM.", "teal", "#39D2C0"),
+        ("2. RegisterHotKey & Volume Flyout", "typewriterctl.exe toggle | volume 80 | set <k> <v>", "Default Ctrl+Alt+Shift+M (avoids Win11 Ctrl+Alt+Win), flyout slider & RDCW reload.", "blue", "#79C0FF"),
+        ("3. 16 Packs, Pitch/Tone EQ & WASAPI Profiles", "typewriterctl.exe pack holy-panda | set pitch_semitones -1.5", "Model M WAV + 15 MIT DSP synths, 1.4 kHz tilt EQ, ~140 Hz HPF & endpoint profiles.", "amber", "#FF9E44"),
+        ("4. Smart Auto-Mute, UWP & Media Boost", "typewriterctl.exe set app_rule Zoom.exe=mute", "Case-insensitive .exe/UWP rules, capture mic mute & peak-verified +12 dB music boost.", "green", "#56D364"),
+        ("5. 3-Tab Win32 Preferences & Media Foundation", "typewriterctl.exe import-pack C:\\packs\\mv --name custom", "DPI-aware Common Controls v6 tabs, Running Apps picker, Hotkey Recorder & HKCU Run.", "purple", "#D2A8FF"),
+    ]
+    cy = 102.0
+    ch = 92.0
+    for idx, (title, cmd, desc, acc, hex_c) in enumerate(callouts):
+        parts.append(f'  <rect class="card-bg stroke-{acc}" x="{call_x:.1f}" y="{cy:.1f}" width="{call_w:.1f}" height="{ch:.1f}" rx="12" fill="#161B22" stroke="{hex_c}" stroke-opacity="0.58" stroke-width="1.3"/>\n')
+        parts.append(f'  <text class="sans fill-{acc}" x="{call_x + 16.0:.1f}" y="{cy + 22.0:.1f}" font-size="14" font-weight="700" fill="{hex_c}">{esc(title)}</text>\n')
+        b_svg, _ = draw_badge(cmd, call_x + 16.0, cy + 31.0, acc, font_size=10.5)
+        parts.append(b_svg)
+        parts.append(f'  <text class="sans txt-secondary" x="{call_x + 16.0:.1f}" y="{cy + 78.0:.1f}" font-size="11.5" fill="#B1BAC4">{esc(desc)}</text>\n')
+        src_y = stage_y + 62.0 + idx * 96.0
+        parts.append(f'  <line class="stroke-{acc}" x1="{stage_x + stage_w:.1f}" y1="{src_y:.1f}" x2="{call_x - 2.0:.1f}" y2="{cy + ch / 2.0:.1f}" stroke="{hex_c}" stroke-opacity="0.6" stroke-width="1.4" stroke-dasharray="4 4"/>\n')
+        cy += ch + 11.5
+
+    parts.append("</svg>\n")
+    write_svg(out_path, "".join(parts))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate cross-platform SVG diagrams for typewriterd docs.")
     parser.add_argument("--output-dir", default="docs/images", help="Output directory for generated SVGs")
@@ -1363,7 +1889,11 @@ def main() -> int:
 
     render_banner(os.path.join(args.output_dir, "banner.svg"))
     render_setup_flow(os.path.join(args.output_dir, "setup-flow.svg"))
+    render_setup_flow_macos(os.path.join(args.output_dir, "setup-flow-macos.svg"))
+    render_setup_flow_windows(os.path.join(args.output_dir, "setup-flow-windows.svg"))
     render_menubar_guide(os.path.join(args.output_dir, "menubar-guide.svg"))
+    render_menubar_macos(os.path.join(args.output_dir, "menubar-macos.svg"))
+    render_tray_windows(os.path.join(args.output_dir, "tray-windows.svg"))
     render_architecture(os.path.join(args.output_dir, "architecture.svg"))
     render_waveforms(pack_dir, burst_wav, os.path.join(args.output_dir, "waveforms.svg"))
     return 0
