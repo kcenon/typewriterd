@@ -1,5 +1,7 @@
 # typewriterd v0.2.0 Improvement Proposal & Implementation Plan
 
+> **Status**: Historical design & implementation plan shipped in `v0.2.0`. For the current macOS + Windows architecture and `v0.5.0` release notes, see [architecture.md](architecture.md) and [CHANGELOG.md](../CHANGELOG.md).
+
 ## Executive Summary
 
 `typewriterd` v0.1.0 established a low-latency, privacy-preserving keystroke audio pipeline (`CGEventTap` + `IOHIDManager` -> wait-free `SpscRingBuffer` -> 64-voice RT `PolyphonicMixer` -> CoreAudio `DefaultOutput` with Auto-Idle) and universal macOS packaging.

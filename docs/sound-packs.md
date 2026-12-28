@@ -8,7 +8,7 @@
 
 | Pack Name | Source | License | Description |
 | --- | --- | --- | --- |
-| `buckling` (default) | Recorded IBM Model M WAVs (`zevv/bucklespring`, installed to `~/.config/typewriterd/packs/buckling` or bundled inside release apps) | GPL-2.0 | Real mechanical Model M buckling-spring recordings per key group; falls back transparently to `buckling-dsp` if sample files are absent |
+| `buckling` (default) | Recorded IBM Model M WAVs (`zevv/bucklespring`, installed to `~/.config/typewriterd/packs/buckling` on macOS or `%APPDATA%\typewriterd\packs\buckling` on Windows, or bundled inside release packages) | GPL-2.0 | Real mechanical Model M buckling-spring recordings per key group; falls back transparently to `buckling-dsp` if sample files are absent |
 | `buckling-dsp` | Built-in modal synthesizer (`src/audio/typewriter_synth.cpp`) | MIT | Synthesized double-snap buckling click, steel backplate resonance, and damped release transients |
 | `typewriter` | Built-in vintage typewriter synthesizer | MIT | Crisp lever-hammer attack, platen thump, and metallic margin bell |
 | `selectric` | Built-in IBM Selectric synthesizer | MIT | Electromechanical typeball latch, motorized platen strike, and electric carrier return zip |
@@ -56,7 +56,7 @@ typewriterctl pack nk-cream
 
 ## 3. Creating Custom Sound Packs (`pack.json`)
 
-Place a directory such as `~/.config/typewriterd/packs/my-pack/` containing a `pack.json` manifest and audio files (`.wav` decoded natively via C++ RIFF parser; `.caf`, `.aiff`, and `.m4a` decoded via macOS `ExtAudioFile`):
+Place a directory such as `~/.config/typewriterd/packs/my-pack/` (macOS) or `%APPDATA%\typewriterd\packs\my-pack\` (Windows) containing a `pack.json` manifest and audio files (`.wav` decoded natively via C++ RIFF parser; `.caf`/`.aiff`/`.m4a`/`.mp3` via macOS `ExtAudioFile`; `.mp3`/`.m4a`/`.aac`/`.flac`/`.wma` via Windows Media Foundation; `.ogg` via optional `ffmpeg`):
 
 ```json
 {
@@ -83,22 +83,22 @@ All paths must be safe relative paths inside the pack directory (no `..` travers
 | `space` | Spacebar | - |
 | `return` | Return and Numpad Enter | - |
 | `backspace` | Backspace / Delete | - |
-| `forward_delete` | Forward Delete (`Fn+Backspace`) | - |
+| `forward_delete` | Forward Delete (`Fn+Backspace` on macOS, `Delete` key on Windows) | - |
 | `tab` | Tab key | - |
 | `escape` | Escape key | `aux` |
 | `arrow` | Left / Right / Up / Down arrows | `aux` |
-| `navigation` | Home / End / Page Up / Page Down / Help | `aux` |
-| `function_key` | F1 - F20 | `aux` |
+| `navigation` | Home / End / Page Up / Page Down / Help (plus `Insert` / Context Menu `Apps` on Windows) | `aux` |
+| `function_key` | F1 - F20 (macOS), F1 - F24 (Windows) | `aux` |
 | `modifier_shift` | Left / Right Shift | `modifier` |
 | `modifier_control` | Left / Right Control | `modifier` |
-| `modifier_option` | Left / Right Option | `modifier` |
-| `modifier_command` | Left / Right Command | `modifier` |
-| `caps_lock` | Caps Lock (including quick IME switch taps) | `modifier` |
-| `fn_globe` | Fn / Globe key | `modifier` |
+| `modifier_option` | Left / Right Option (macOS) / Alt (Windows) | `modifier` |
+| `modifier_command` | Left / Right Command (macOS) / Win (Windows) | `modifier` |
+| `caps_lock` | Caps Lock (including quick macOS IME switch taps) | `modifier` |
+| `fn_globe` | Fn / Globe key (macOS) | `modifier` |
 | `media_volume` | Volume Up / Down / Mute | `aux` |
 | `media_brightness` | Display Brightness Up / Down | `aux` |
-| `media_playback` | Play / Pause / Next / Previous Track | `aux` |
-| `system_aux` | Other auxiliary HID keys | `aux` |
+| `media_playback` | Play / Pause / Next / Previous / Stop Track | `aux` |
+| `system_aux` | Other auxiliary keys (including Windows Korean `Hangul`/`Hanja`, `PrintScreen`, `ScrollLock`, `NumLock`, `Pause`) | `aux` |
 | `key_up` | Release transient for typing keys | - |
 | `modifier_up` | Release transient for modifier keys | - |
 | `margin_bell` | Vintage typewriter return / column bell | - |
@@ -144,6 +144,7 @@ Default location: `~/.config/typewriterd/config.json` (macOS) or `%APPDATA%\type
   "preferred_buffer_frames": 128,
   "app_rules": {
     "us.zoom.xos": "mute",
+    "Zoom.exe": "mute",
     "com.apple.Notes": "typewriter"
   }
 }
@@ -153,11 +154,11 @@ Default location: `~/.config/typewriterd/config.json` (macOS) or `%APPDATA%\type
 | --- | --- | --- | --- |
 | `volume` | `0.8` | `0.0 .. 1.0` | Master output gain (`typewriterctl volume <0-100>` scales this) |
 | `pack_name` | `"buckling"` | Non-empty string | Active sound pack (`buckling`, any built-in DSP pack listed by `typewriterctl packs`, or custom dir) |
-| `packs_dir` | `"~/.config/typewriterd/packs"` | Directory path | Base directory scanned for custom pack subdirectories |
+| `packs_dir` | `"~/.config/typewriterd/packs"` (macOS) / `"%APPDATA%\\typewriterd\\packs"` (Windows) | Directory path | Base directory scanned for custom pack subdirectories (UTF-8 paths supported on both platforms) |
 | `enabled` | `true` | `true` / `false` | Master enable flag; disabling prevents playback until re-enabled |
 | `key_up_enabled` | `true` | `true` / `false` | Enables key-release acoustic transients (`key_up` / `modifier_up`) |
 | `key_up_gain` | `0.8` | `0.0 .. 1.5` | Gain multiplier applied to release sounds |
-| `auto_repeat_enabled` | `true` | `true` / `false` | Plays keystrokes emitted by macOS hold-to-repeat |
+| `auto_repeat_enabled` | `true` | `true` / `false` | Plays keystrokes emitted by OS key hold-to-repeat |
 | `auto_repeat_gain` | `0.85` | `0.0 .. 1.5` | Gain multiplier for repeated hold events |
 | `max_repeat_hz` | `35` | `1.0 .. 100.0` | Maximum repeat trigger rate per held key |
 | `stereo_pan_strength` | `0.5` | `0.0 .. 1.0` | Stereo field width (`0.0` = centered mono, `1.0` = wide left-right physical layout) |
@@ -169,17 +170,17 @@ Default location: `~/.config/typewriterd/config.json` (macOS) or `%APPDATA%\type
 | `media_boost_enabled` | `true` | `true` / `false` | Automatically boosts gain and click presence (~2.8 kHz) while external media/music apps play |
 | `media_boost_db` | `12.0` | `0.0 .. 24.0` | Boost amount in dB applied when external media playback is detected (respects `0%` mute) |
 | `normalize_packs` | `true` | `true` / `false` | Median-peak normalizes external WAV/audio packs toward uniform key-down loudness |
-| `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores `pack_name`, `pitch_semitones`, `tone_tilt`, `volume`, `room_resonance`, and `low_cut_enabled` per HAL output device UID |
+| `remember_device_profiles` | `true` | `true` / `false` | Automatically saves and restores `pack_name`, `pitch_semitones`, `tone_tilt`, `volume`, `room_resonance`, and `low_cut_enabled` per output device UID (CoreAudio HAL UID on macOS, WASAPI endpoint ID on Windows) |
 | `device_profiles` | `{}` | Map `device_uid` -> profile object | Stored per-device audio profile (`volume`, `room_resonance`, `low_cut_enabled`, `pack_name`, `pitch_semitones`, `tone_tilt`) |
 | `favorite_packs` | `[]` | Array of pack names | Ordered list pinned to top of Sound Pack menu and prioritized by `next_pack_hotkey` when `>= 2` entries exist |
-| `mute_on_builtin_speaker` | `false` | `true` / `false` | Automatically mutes when default output uses Mac internal speakers |
-| `mute_on_mic_active` | `false` | `true` / `false` | Automatically mutes when any CoreAudio microphone input stream is running |
+| `mute_on_builtin_speaker` | `false` | `true` / `false` | Automatically mutes when default output uses built-in laptop or all-in-one internal speakers |
+| `mute_on_mic_active` | `false` | `true` / `false` | Automatically mutes when any microphone input stream is active (CoreAudio on macOS, WASAPI capture sessions on Windows) |
 | `toggle_hotkey_enabled` | `true` | `true` / `false` | Enables global manual pause/resume shortcut |
-| `toggle_hotkey` | `"ctrl+opt+cmd+m"` | Hotkey string (`mod+...+key`) | Global pause/resume shortcut parsed by `HotkeySpec` |
+| `toggle_hotkey` | `"ctrl+opt+cmd+m"` (macOS) / `"ctrl+opt+shift+m"` (Windows) | Hotkey string (`mod+...+key`) | Global pause/resume shortcut parsed by `HotkeySpec` (modifiers: `ctrl`, `opt`/`alt`, `shift`, `cmd`/`super`/`win`/`windows`) |
 | `next_pack_hotkey` | `""` | Hotkey string or `""` | Optional global shortcut to cycle available sound packs (`""` disables) |
-| `show_session_stats` | `true` | `true` / `false` | Shows memory-only keystroke count and rolling WPM summary in the menu bar |
+| `show_session_stats` | `true` | `true` / `false` | Shows memory-only keystroke count and rolling WPM summary in the macOS menu bar or Windows system tray menu |
 | `margin_bell_mode` | `"off"` | `"off"`, `"on_return"`, `"at_column"` | Typewriter bell behavior: silent, on Return, or upon passing `margin_bell_column` |
 | `margin_bell_column` | `72` | `1 .. 240` | Column threshold used when `margin_bell_mode` is `"at_column"` |
-| `idle_timeout_ms` | `15000` | `0 .. 300000` | Silence window before `AudioOutputUnitStop()` (0 disables auto-idle stop) |
-| `preferred_buffer_frames` | `128` | `32 .. 2048` | Preferred CoreAudio I/O buffer size in frames |
-| `app_rules` | `{}` | Map `bundle_id` -> `"mute"` or pack name | Per-app overrides using exact bundle ID or longest `prefix*` wildcard |
+| `idle_timeout_ms` | `15000` | `0 .. 300000` | Silence window before suspending the audio stream (`AudioOutputUnitStop` on macOS, `IAudioClient::Stop` on Windows; `0` disables auto-idle stop) |
+| `preferred_buffer_frames` | `128` | `32 .. 2048` | Preferred audio I/O buffer size in frames (CoreAudio HAL / WASAPI `IAudioClient3`) |
+| `app_rules` | `{}` | Map `app_id` -> `"mute"` or pack name | Per-app overrides using exact match or longest `prefix*` wildcard (case-sensitive macOS bundle ID; case-insensitive Windows `.exe` filename / UWP package / AUMID) |
