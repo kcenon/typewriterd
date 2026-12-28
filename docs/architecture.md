@@ -2,7 +2,7 @@
 
 `typewriterd` is engineered around strict real-time audio safety and cross-platform modularity: a portable `DaemonRuntime` (`src/daemon/daemon_runtime.cpp`) coordinates native macOS and Windows adapters around a shared lock-free keystroke-to-audio pipeline with zero heap allocations and zero locks on the audio render thread.
 
-![Real-Time Audio Pipeline and Threading Architecture](images/architecture.png)
+![Cross-Platform Real-Time Audio Pipeline and Threading Architecture](images/architecture.svg)
 
 ## Cross-Platform System Overview
 

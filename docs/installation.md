@@ -2,7 +2,7 @@
 
 `typewriterd` ships for **macOS 13.0+ (Universal `arm64` + `x86_64`)** (`TypewriterDaemon.app` + `typewriterctl`) and **Windows 10/11 (`x64`)** (`typewriterd.exe` + `typewriterctl.exe`).
 
-![Quick Setup Flow](images/setup-flow.png)
+![Cross-Platform Quick Setup Flow](images/setup-flow.svg)
 
 ## 1. Install from Prebuilt Releases or Package Managers
 
@@ -150,7 +150,7 @@ Two built-in Windows security boundaries apply by design:
 
 ## 3. Menu Bar / System Tray Controls, Preferences UI & `typewriterctl`
 
-![macOS Menu Bar and CLI Control Guide](images/menubar-guide.png)
+![macOS Menu Bar, Windows System Tray, and CLI Control Guide](images/menubar-guide.svg)
 
 All menu bar, system tray, and Preferences UI strings localize automatically into **English** or **Korean** according to the OS display language.
 

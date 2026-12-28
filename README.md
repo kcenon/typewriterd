@@ -1,4 +1,4 @@
-![typewriterd banner](docs/images/banner.png)
+![typewriterd cross-platform banner](docs/images/banner.svg)
 
 # typewriterd
 
@@ -53,15 +53,15 @@ See [docs/installation.md](docs/installation.md) for full macOS and Windows inst
 
 ## Quick Setup & Menu Bar Guide
 
-![Quick Setup Flow](docs/images/setup-flow.png)
+![Cross-Platform Quick Setup Flow](docs/images/setup-flow.svg)
 
-![macOS Menu Bar and CLI Control Guide](docs/images/menubar-guide.png)
+![macOS Menu Bar, Windows System Tray, and CLI Control Guide](docs/images/menubar-guide.svg)
 
 On Windows, left-clicking the system tray keycap icon opens the **Volume Slider Flyout** and right-clicking opens the full localized EN/KO menu mirroring the macOS menu bar.
 
 ## Real-Time Architecture
 
-![Real-Time Audio Pipeline and Threading Architecture](docs/images/architecture.png)
+![Cross-Platform Real-Time Audio Pipeline and Threading Architecture](docs/images/architecture.svg)
 
 Both macOS and Windows share the portable `DaemonRuntime` orchestrator (`src/daemon/daemon_runtime.cpp`) and lock-free audio pipeline:
 
@@ -72,7 +72,7 @@ See [docs/architecture.md](docs/architecture.md) for cross-platform thread diagr
 
 ## Sound Packs & Measured Acoustics
 
-![Measured Acoustic Waveforms](docs/images/waveforms.png)
+![Measured Acoustic Waveforms](docs/images/waveforms.svg)
 
 `typewriterd` ships with authentic IBM Model M buckling-spring samples (`buckling`) plus fifteen zero-dependency MIT physical synthesizers (`buckling-dsp`, `typewriter`, `selectric`, `topre`, `topre-pbt`, `holy-panda`, `eg-oreo`, `eg-crystal-purple`, `cherry-brown`, `linear`, `mx-red`, `mx-black-pbt`, `mx-blue`, `alps-white`, `silent-tactile`), peak loudness normalization, and Mechvibes/Bucklespring `import-pack` conversion. See [docs/sound-packs.md](docs/sound-packs.md) for the full 23-slot schema and `config.json` reference.
 
