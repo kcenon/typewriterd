@@ -1,10 +1,47 @@
 # Architecture & Threading Model
 
-`typewriterd` is engineered around strict real-time audio safety: keystroke detection runs in a hybrid input thread, events cross into a lock-free ring buffer, and CoreAudio renders polyphonic voices with zero heap allocations and zero locks on the audio callback thread.
+`typewriterd` is engineered around strict real-time audio safety and cross-platform modularity: a portable `DaemonRuntime` (`src/daemon/daemon_runtime.cpp`) coordinates native macOS and Windows adapters around a shared lock-free keystroke-to-audio pipeline with zero heap allocations and zero locks on the audio render thread.
 
 ![Real-Time Audio Pipeline and Threading Architecture](images/architecture.png)
 
-## 1. Hybrid Input Pipeline (`Thread 1`)
+## Cross-Platform System Overview
+
+```mermaid
+flowchart LR
+    subgraph Input["Thread 1: Passive Input"]
+        MacIn["macOS: CGEventTap + IOHIDManager"]
+        WinIn["Windows: RawInput RIDEV_INPUTSINK + RegisterHotKey"]
+    end
+
+    Router["KeyRouter (15 ms dedup, cadence velocity, pan, bell)"]
+    Ring["SpscRingBuffer (512 slots, wait-free)"]
+
+    subgraph Audio["Thread 2: Real-Time Audio Render"]
+        Mixer["PolyphonicMixer (64 voices, pitch, tone, room, HPF, boost, tanh)"]
+        MacOut["macOS: CoreAudio DefaultOutput AU"]
+        WinOut["Windows: WASAPI IAudioClient3 + MMCSS Pro Audio"]
+    end
+
+    subgraph Runtime["DaemonRuntime (Shared Portable Core)"]
+        Ctx["IContextMonitor (Active App, Mic, Media, UIPI)"]
+        Watch["IConfigWatcher (Hot-Reload) + IPowerMonitor"]
+        IPC["ControlServer (AF_UNIX / Owner-DACL Named Pipe)"]
+        UI["ITrayController + IPreferencesWindow (AppKit / Win32)"]
+    end
+
+    MacIn --> Router
+    WinIn --> Router
+    Router --> Ring
+    Ring --> Mixer
+    Mixer --> MacOut
+    Mixer --> WinOut
+    Runtime -.-> Router
+    Runtime -.-> Mixer
+```
+
+## 1. Passive Input Pipeline (`Thread 1`)
+
+### macOS (`MacOSInputBackend`)
 
 A single high-priority `CFRunLoop` (`QOS_CLASS_USER_INTERACTIVE`) listens passively to two complementary macOS input subsystems:
 
@@ -18,15 +55,25 @@ A single high-priority `CFRunLoop` (`QOS_CLASS_USER_INTERACTIVE`) listens passiv
 | Fn / Globe, Volume, Brightness, Playback (`NX_SYSDEFINED`) | `IOHIDManager` (`kIOHIDOptionsTypeNone`) + `CGEventTap` | Handles AppleVendorTopCase Fn (`0xFF/0x03`), Consumer Globe (`0x0C/0x029D`), and media keys |
 | Secure Password Fields | 500 ms timer (`IsSecureEventInputEnabled()`) + hot-path check | Automatically mutes keystroke audio whenever Secure Event Input is active |
 
-### Deduplication, Cadence Velocity & Routing (`KeyRouter`)
+### Windows (`WindowsInputBackend`)
 
-Because both `CGEventTap` and `IOHIDManager` can observe the same physical keypress within a few milliseconds:
+A dedicated Win32 message thread hosts a hidden `HWND_MESSAGE` window receiving passive keyboard scancodes via `RawInput` without installing any global `WH_KEYBOARD_LL` hook:
 
-1. Platform adapters map both CG virtual keycodes and HID usage pages/usages onto aligned `physical_id` values (`src/platform/macos/macos_keycode_map.cpp`).
-2. `KeyRouter` applies a **15 ms deduplication window** (`kDedupWindowNs`) per `(physical_id, action)` so dual-reported presses trigger once.
-3. Inter-keystroke cadence dynamics (`velocity_dynamics`) measure `dt_ms` between keydowns to modulate gain and subtle pitch brightness naturally at faster typing cadences.
-4. Repeated hold events follow `auto_repeat_enabled`, `auto_repeat_gain`, and `max_repeat_hz` rate limiting.
-5. Variant selection avoids the "machine-gun effect" using round-robin sample rotation plus subtle pitch/gain jitter, while `stereo_pan_strength` pans keys across left/right output channels based on physical keyboard column.
+| Key / Signal Group | Primary Source | Notes |
+| --- | --- | --- |
+| All physical keys (`RIM_TYPEKEYBOARD`) | `RegisterRawInputDevices` (`RIDEV_INPUTSINK`) + `WM_INPUT` | Receives hardware make codes and `RI_KEY_E0`/`RI_KEY_E1` flags even in the background without seizing devices |
+| Key-down vs. key-repeat differentiation | 512-slot held-key state table | `RawInput` emits repeated `WM_INPUT` keydowns while held; held state separates `KeyAction::Down` from `KeyAction::Repeat` and discards PS/2 `0xFF` fake-Shift prefixes |
+| Extended, Korean IME & media keys | `win_keycode_map.cpp` | Distinguishes Left/Right modifiers, Numpad Enter (`E0 1C`), `F1-F24`, `VK_HANGUL`/`VK_HANJA` (`SystemAux`), `VK_VOLUME_*`, and `VK_MEDIA_*` |
+| Global toggle & next-pack hotkeys | `RegisterHotKey` (`MOD_NOREPEAT`) | Posts `WM_HOTKEY` on the input thread; supports `ctrl`, `alt`/`opt`, `shift`, and `win`/`cmd` bindings |
+| Secure Desktop & session lock | `OpenInputDesktop` + `WTSRegisterSessionNotification` | Clears held-key state and sets `secure_input` during UAC prompts and Lock Screen |
+
+### Shared Deduplication, Cadence Velocity & Routing (`KeyRouter`)
+
+1. Platform adapters map native keycodes/scancodes onto normalized `KeyCategory` values and aligned `physical_id` values (`macos_keycode_map.cpp` / `win_keycode_map.cpp`).
+2. `KeyRouter` applies a **15 ms deduplication window** (`kDedupWindowNs`) per `(physical_id, action)` so dual-reported macOS events trigger once.
+3. Inter-keystroke cadence dynamics (`velocity_dynamics`) measure `dt_ms` between keydowns to modulate gain and subtle pitch brightness naturally at faster typing speeds.
+4. Repeated hold events obey `auto_repeat_enabled`, `auto_repeat_gain`, and `max_repeat_hz` rate limiting.
+5. Variant selection avoids the "machine-gun effect" using round-robin sample rotation plus subtle pitch/gain jitter, while `stereo_pan_strength` pans keys across 7 physical keyboard columns.
 
 ## 2. Wait-Free Ring Bridge
 
@@ -34,37 +81,43 @@ Because both `CGEventTap` and `IOHIDManager` can observe the same physical keypr
 
 - Single-producer, single-consumer lock-free circular queue (`include/typewriter/core/spsc_ring_buffer.hpp`).
 - Producer and consumer indices use `alignas(64)` cache-line isolation and `acquire`/`release` memory ordering.
-- Excess bursts increment `triggers_dropped` atomically without blocking input handling or CoreAudio callbacks.
+- Excess bursts increment `triggers_dropped` atomically without blocking input handling or audio render callbacks.
 
-## 3. CoreAudio Real-Time Render Callback (`Thread 2`)
+## 3. Real-Time Audio Render Thread & `PolyphonicMixer` (`Thread 2`)
 
-`MacOSAudioBackend` configures an AudioUnit (`kAudioUnitSubType_DefaultOutput`) outputting non-interleaved Float32 stereo directly to the active default HAL device:
+Both platforms invoke the identical RT-safe `PolyphonicMixer::render()` engine (`src/audio/polyphonic_mixer.cpp`) with zero allocations and zero locks:
 
-- **64-voice polyphonic mixer (`PolyphonicMixer`)**: Linear fractional resampling adapts samples smoothly on rate changes or pitch jitter.
+- **64-voice polyphonic mixer (`PolyphonicMixer`)**: Linear fractional resampling adapts samples across output sample rates, per-voice jitter, cadence pitch variation, and global `pitch_semitones` (`-6..+6` st).
+- **Spectral shaping (`tone_tilt` & `low_cut_enabled`)**: First-order 1.4 kHz tilt shelf (`tone_tilt` `-1.0..+1.0`) shapes warmth vs. crisp snap, and an optional ~140 Hz 1-pole high-pass filter (`low_cut_enabled`) removes desk rumble.
 - **RT-safe stereo early reflection (`room_resonance`)**: A preallocated 4096-frame stereo delay ring (`std::array<float, 4096>`) synthesizes three prime-spaced early desk reflections (~3.1 ms, 6.7 ms, 11.3 ms scaled by sample rate) with one-pole damping and clean silent-tail detection.
-- **RT-safe ~140 Hz low-cut HPF (`low_cut_enabled`) & ~2.8 kHz media presence boost**: Optional 1-pole high-pass filter removes low-frequency desk boom, while automatic media playback detection applies `media_boost_enabled` gain (`media_boost_db`, default `+12 dB`) and a smoothed ~2.8 kHz high-shelf presence lift (strictly respecting `0%` volume silence) so keystrokes remain clear over music.
-- **Chunked mono/interleaved fallback & de-clicked voice stealing**: Processes arbitrary `inNumberFrames` slices safely without buffer overrun or silent drops, and hands off saturated 64-voice slots cleanly via short residual crossfade attenuation.
-- **Bounded soft limiting**: Summed stereo output passes through `tanhf(scaled * 0.9f)` so intense multi-key bursts stay bounded without digital clipping.
-- **Wait-free sound bank swapping**: Changing sound packs publishes an immutable `SoundBank` via atomic pointer store and reclaims retired banks safely using `render_epoch_` coordination after the render thread advances.
+- **Smoothed media-aware boost (`media_boost_enabled`)**: Applies `media_boost_db` (default `+12 dB`) and a ~2.8 kHz click presence lift while external media playback is active (strictly honoring `0%` silence).
+- **De-clicked voice stealing & bounded soft limiting**: Saturated 64-voice slots hand off via short residual crossfade attenuation, and summed stereo output passes through `tanhf(scaled * 0.9f)` to prevent digital clipping.
+- **Wait-free sound bank swapping**: Pack switches publish an immutable `SoundBank` via atomic pointer store and reclaim retired banks safely via `render_epoch_` coordination after the render thread advances.
 
-## 4. Lifecycle, Smart Auto-Mute Context, Hot-Reload & UI (`Threads 3 & 4`)
+### Platform Audio Backends
 
-- **Auto-Idle AudioUnit Suspension & HAL Recovery**: The RT callback tracks consecutive silent frames (including reflection decay); when silence exceeds `idle_timeout_ms` (default `15000 ms`), a non-blocking pipe wakes the Audio Lifecycle thread to call `AudioOutputUnitStop()`, lowering idle CPU usage near zero. When other apps are already playing (`kAudioDevicePropertyDeviceIsRunningSomewhere != 0`) or hold Hog Mode, `MacOSAudioBackend` preserves the active hardware buffer frame size instead of forcing 128 frames, listens to `kAudioDevicePropertyBufferFrameSize`, `kAudioDevicePropertyStreamConfiguration`, `kAudioDevicePropertyHogMode`, and `kAudioHardwarePropertyServiceRestarted`, and retries `DefaultOutput` startup/reconfiguration with exponential backoff on transient HAL transitions.
-- **Built-in Speaker, HAL Device UID Profiles, Active Mic & Media Playback Detection**:
-  - `MacOSAudioBackend` queries CoreAudio persistent `kAudioDevicePropertyDeviceUID` (`AudioDeviceInfo::uid`), `kAudioDevicePropertyTransportType`, and `kAudioDevicePropertyDataSource` (`ispk` `0x6973706B` vs `hdpn` `0x6864706E`) with HAL property listeners so detaching headphones notifies the daemon (`mute_on_builtin_speaker`) and `remember_device_profiles` can automatically save/restore volume, `low_cut_enabled`, and active sound pack per output device.
-  - `MacOSContextMonitor` enumerates CoreAudio input devices (`kAudioDevicePropertyScopeInput`) for `mute_on_mic_active` and observes CoreAudio Process Objects (`kAudioHardwarePropertyProcessObjectList` / `kAudioProcessPropertyIsRunningOutput`) excluding its own PID so external media playback enables `media_boost_enabled` with instant attack and 1200 ms hysteresis release. External physical keyboards are never auto-muted.
-- **Privacy-Preserving Per-App Rules & Hot-Reload**:
-  - `MacOSContextMonitor` observes `NSWorkspaceDidActivateApplicationNotification`, inspecting **only** `bundleIdentifier` to evaluate `app_rules` (either muting or temporarily switching `effective_pack_` without mutating saved defaults).
-  - `MacOSConfigWatcher` watches the config parent directory via `DISPATCH_SOURCE_TYPE_VNODE` (250 ms debounce, self-save suppression) so external `config.json` edits apply live.
-- **Localized 3-Tab UI, Memory-Only Stats & Power Hooks**: Main `NSApplication` runloop drives the localized (`EN`/`KO`) `NSStatusItem` volume-slider + optional stats menu, 3-tab `MacOSPreferencesWindow` (Audio & Device, Automation & Hotkeys with GUI App Rules editor and interactive `NSEvent` Hotkey Recorder, Stats & Updates), explicit-click GitHub release check, `SMAppService` Launch at Login, and `NSWorkspaceWillSleep`/`DidWake` power hooks. `SessionStats` maintains total keystrokes, rolling 60 s WPM, peak WPM, and per-pack counts strictly in RAM.
-- **Singleton & Control IPC**:
-  - **macOS**: `flock` lock file and POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/`.
-  - **Windows**: Per-user Named Mutex (`Local\TypewriterDaemon_*`) and owner-DACL Named Pipe (`PIPE_REJECT_REMOTE_CLIENTS`) mapped from `%LOCALAPPDATA%\typewriterd\run\control.sock`.
-  - Both platforms share the exact same OS-independent `DaemonRuntime` (`src/daemon/daemon_runtime.cpp`) and JSON control protocol powering `typewriterctl` (`status`, `stats`, `packs`, `set`, `import-pack`, `pack`, `volume`, `reload`, `shutdown`). See [porting-guide.md](porting-guide.md) for platform adapter contracts across macOS, Windows (`RawInput` + WASAPI), and Linux (`evdev` + PipeWire).
+- **macOS (`MacOSAudioBackend`)**: Configures CoreAudio `kAudioUnitSubType_DefaultOutput` outputting non-interleaved Float32 stereo directly to the default HAL device. Preserves the active hardware buffer frame size when other apps are running (`kAudioDevicePropertyDeviceIsRunningSomewhere != 0`) or hold Hog Mode, listens to HAL stream/buffer/hog/service-restart notifications with exponential backoff retries, queries persistent `kAudioDevicePropertyDeviceUID` and `ispk`/`hdpn` data source for built-in speaker detection, and calls `AudioOutputUnitStop()` after `idle_timeout_ms`.
+- **Windows (`WindowsAudioBackend`)**: Drives an event-driven WASAPI Shared Mode stream (`IAudioClient3::InitializeSharedAudioStream` low-latency fundamental period with automatic fallback to `IAudioClient::Initialize`) on a dedicated render thread boosted via MMCSS `AvSetMmThreadCharacteristicsW(L"Pro Audio")`. Writes `AUDCLNT_BUFFERFLAGS_SILENT` during silent frames before calling `IAudioClient::Stop()` after `idle_timeout_ms`, tracks default endpoint hot-swaps via `IMMNotificationClient`, resolves `IMMDevice::GetId()` for per-device profiles, inspects `PKEY_AudioEndpoint_FormFactor` + `IKsJackDescription` for internal laptop speakers, and retries `AUDCLNT_E_DEVICE_IN_USE` (exclusive-mode contention) with exponential backoff.
 
-## Privacy Guarantees
+## 4. Shared `DaemonRuntime`, Context Monitors, Config Hot-Reload, IPC & Native UI
 
-- Inspects hardware keycodes, action states (`down` / `up` / `repeat`), and frontmost application bundle identifiers only.
-- Never calls `UCKeyTranslate`, IME composition APIs, window-title readers, or accessibility text APIs.
-- Never writes typed keystrokes, timings, or key categories to disk.
-- Opens `CGEventTap` with `.listenOnly` and `IOHIDManager` with `kIOHIDOptionsTypeNone` (non-seizing).
+`DaemonRuntime` (`include/typewriter/daemon/daemon_runtime.hpp`, `src/daemon/daemon_runtime.cpp`) owns all cross-platform state transitions, Smart Auto-Mute arbitration, `SessionStats`, pack loading, per-device profile persistence, and IPC command dispatch. Platform entrypoints (`src/daemon/main.mm` on macOS, `src/daemon/main_win.cpp` on Windows) instantiate concrete adapters behind the interfaces in `include/typewriter/platform/`:
+
+| Subsystem | macOS Implementation | Windows Implementation |
+| --- | --- | --- |
+| Active App, Mic & Media Context (`IContextMonitor`) | `MacOSContextMonitor`: `NSWorkspaceDidActivateApplicationNotification` (`bundleIdentifier` only), CoreAudio input streams, and CoreAudio Process Object output listeners (1200 ms hysteresis) | `WindowsContextMonitor`: `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` with UWP `ApplicationFrameHost.exe` unwrapping, UIPI token integrity check (`AutoMuteReason::ElevatedWindow`), `IAudioSessionManager2` capture mic detection, and `IAudioMeterInformation` peak-verified media boost (1200 ms hysteresis) |
+| Config Hot-Reload (`IConfigWatcher`) | `MacOSConfigWatcher`: `DISPATCH_SOURCE_TYPE_VNODE` on `~/.config/typewriterd` (250 ms debounce, self-save suppression) | `WindowsConfigWatcher`: overlapped `ReadDirectoryChangesW` on `%APPDATA%\typewriterd` (250 ms debounce, atomic `MoveFileExW` write + self-save suppression) |
+| Sleep / Wake (`IPowerMonitor`) | `MacOSPowerMonitor`: `NSWorkspaceWillSleepNotification` / `DidWakeNotification` | `WindowsPowerMonitor`: `PowerRegisterSuspendResumeNotification` (S3 & Modern Standby S0ix) |
+| Non-WAV Pack Decoder (`IAudioDecoder`) | `ExtAudioFile` (`.caf`, `.aiff`, `.m4a`, `.mp3`) + optional `ffmpeg` (`.ogg`) | Media Foundation `IMFSourceReader` (`.mp3`, `.m4a`, `.aac`, `.flac`, `.wma`) + optional `ffmpeg.exe` (`.ogg`) |
+| Singleton Lock & IPC (`typewriter_ipc`) | `flock` lock file + POSIX `AF_UNIX` socket under `~/Library/Application Support/typewriterd/run/` | Per-user Named Mutex (`Local\TypewriterDaemon_*`) + owner-SID DACL Named Pipe (`PIPE_REJECT_REMOTE_CLIENTS`, overlapped I/O) hashed from `%LOCALAPPDATA%\typewriterd\run\control.sock` |
+| Native UI (`ITrayController`, `IPreferencesWindow`) | `MacOSStatusBarController` (`NSStatusItem` + inline slider) & 3-tab `MacOSPreferencesWindow` (AppKit) + `SMAppService` login item | `WindowsTrayController` (`Shell_NotifyIconW` light/dark icon + left-click Volume Flyout + right-click menu) & DPI-aware 3-tab `WindowsPreferencesWindow` (Common Controls v6 + `IFileOpenDialog`) + `HKCU\...\Run` login item |
+| Localization & Updates | Shared `l10n_table.cpp` (`EN`/`KO` `\uXXXX`) wrapped by `macos_l10n.mm` + `NSURLSession` on-demand release check | Shared `l10n_table.cpp` wrapped by `win_l10n.cpp` + WinHTTP async on-demand release check |
+
+See [porting-guide.md](porting-guide.md) for the exact interface contracts and guidance for future Linux (`evdev` + PipeWire) support.
+
+## 5. Privacy Guarantees
+
+- Inspects hardware keycodes/scancodes, action states (`down` / `up` / `repeat`), and frontmost application identifiers (`bundleIdentifier` on macOS, executable filename / UWP AUMID on Windows) only.
+- **macOS**: Never calls `UCKeyTranslate`, IME composition APIs, window-title readers, or accessibility text APIs; opens `CGEventTap` with `.listenOnly` and `IOHIDManager` with `kIOHIDOptionsTypeNone`.
+- **Windows**: Never calls `ToUnicode`, `ToAscii`, `GetKeyboardState` text translation, or UI Automation text APIs; never installs a global `WH_KEYBOARD_LL` hook (`WH_KEYBOARD` is attached strictly thread-locally inside the Preferences Hotkey Recorder control while recording a shortcut).
+- Never writes typed keystrokes, timings, or key categories to disk (`SessionStats` resides strictly in RAM).

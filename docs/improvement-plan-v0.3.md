@@ -1,5 +1,7 @@
 # typewriterd v0.3.0 Improvement Proposal & Implementation Plan
 
+> **Status**: Historical design & implementation plan shipped in `v0.3.0`. For the current macOS + Windows architecture and `v0.5.0` release notes, see [architecture.md](architecture.md) and [CHANGELOG.md](../CHANGELOG.md).
+
 ## Scope Overview
 
 Building on the v0.2.0 smart auto-mute, DSP realism, and native UI foundation, **v0.3.0** eliminates manual restart friction on macOS permissions, completes full graphical configuration inside a 3-tab Preferences UI, introduces per-device audio profiles and low-cut DSP shaping, and automates releases alongside a dedicated `kcenon/homebrew-tap`.
