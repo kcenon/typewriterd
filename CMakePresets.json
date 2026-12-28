@@ -65,8 +65,7 @@
     },
     {
       "name": "windows-debug",
-      "displayName": "Windows x64 Debug (Visual Studio 2022)",
-      "generator": "Visual Studio 17 2022",
+      "displayName": "Windows x64 Debug",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/windows-debug",
       "condition": {
@@ -80,8 +79,7 @@
     },
     {
       "name": "windows-release",
-      "displayName": "Windows x64 Release (Visual Studio 2022)",
-      "generator": "Visual Studio 17 2022",
+      "displayName": "Windows x64 Release",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/windows-release",
       "condition": {
@@ -95,8 +93,7 @@
     },
     {
       "name": "windows-asan",
-      "displayName": "Windows x64 Debug + ASan (Visual Studio 2022)",
-      "generator": "Visual Studio 17 2022",
+      "displayName": "Windows x64 Debug + ASan",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/windows-asan",
       "condition": {

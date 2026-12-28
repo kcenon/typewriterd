@@ -1,5 +1,5 @@
 PackageIdentifier: kcenon.TypewriterDaemon
-PackageVersion: 0.4.0
+PackageVersion: 0.5.0
 PackageLocale: en-US
 Publisher: kcenon
 PublisherUrl: https://github.com/kcenon
@@ -23,7 +23,7 @@ InstallerSwitches:
   SilentWithProgress: --silent
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/kcenon/typewriterd/releases/download/v0.4.0/TypewriterDaemon-0.4.0-windows-x64-setup.exe
-    InstallerSha256: 5B520EAFF65F407E3A38323C66F6A3892CB426D468650B27801A4BE716A5C09D
+    InstallerUrl: https://github.com/kcenon/typewriterd/releases/download/v0.5.0/TypewriterDaemon-0.5.0-windows-x64-setup.exe
+    InstallerSha256: B99AE44F6C14ECCAE762D194F835489373A06031418DE542E788C31EDE0DF01A
 ManifestType: singleton
 ManifestVersion: 1.6.0
