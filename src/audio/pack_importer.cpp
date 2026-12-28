@@ -1,6 +1,7 @@
 #include "typewriter/audio/pack_importer.hpp"
 
 #include "typewriter/core/json.hpp"
+#include "typewriter/core/path_utils.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -55,7 +56,7 @@ bool decode_mono_audio(const std::filesystem::path& full_path,
                        const FallbackDecoderFn& fallback_decoder,
                        SampleBuffer& out,
                        std::string& err) {
-    std::string ext = full_path.extension().string();
+    std::string ext = path_to_utf8(full_path.extension());
     for (char& c : ext) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -65,7 +66,7 @@ bool decode_mono_audio(const std::filesystem::path& full_path,
     if (fallback_decoder) {
         return fallback_decoder(full_path, target_sr, out, err);
     }
-    err = "no decoder available for audio file: " + full_path.string();
+    err = "no decoder available for audio file: " + path_to_utf8(full_path);
     return false;
 }
 
@@ -199,7 +200,7 @@ bool import_mechvibes_pack(const std::filesystem::path& source_dir,
             err = "Mechvibes v2 config.json missing 'audio_file'";
             return false;
         }
-        const std::filesystem::path rel_sound(*audio_val->as_string());
+        const std::filesystem::path rel_sound = path_from_utf8(*audio_val->as_string());
         if (!is_safe_rel_path(source_dir, rel_sound)) {
             err = "unsafe audio_file path in Mechvibes v2 config.json";
             return false;
@@ -316,7 +317,7 @@ bool import_mechvibes_pack(const std::filesystem::path& source_dir,
             err = "Mechvibes single-mode config.json missing 'sound' path";
             return false;
         }
-        const std::filesystem::path rel_sound(*sound_val->as_string());
+        const std::filesystem::path rel_sound = path_from_utf8(*sound_val->as_string());
         if (!is_safe_rel_path(source_dir, rel_sound)) {
             err = "unsafe sound file path in config.json";
             return false;
@@ -376,7 +377,7 @@ bool import_mechvibes_pack(const std::filesystem::path& source_dir,
             if (slot == "normal" && slot_files["normal"].size() >= 12) {
                 continue;
             }
-            const std::filesystem::path rel(*rel_s);
+            const std::filesystem::path rel = path_from_utf8(*rel_s);
             if (!is_safe_rel_path(source_dir, rel)) {
                 err = "unsafe path in multi-mode defines: " + *rel_s;
                 return false;
@@ -434,7 +435,7 @@ bool import_bucklespring_dir(const std::filesystem::path& source_dir,
         if (!entry.is_regular_file(ec)) {
             continue;
         }
-        std::string ext = entry.path().extension().string();
+        std::string ext = path_to_utf8(entry.path().extension());
         for (char& c : ext) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         }
@@ -452,7 +453,7 @@ bool import_bucklespring_dir(const std::filesystem::path& source_dir,
     size_t written = 0;
 
     for (const auto& src_file : wavs) {
-        const std::string fname = src_file.filename().string();
+        const std::string fname = path_to_utf8(src_file.filename());
         std::string lower = fname;
         for (char& c : lower) {
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -516,12 +517,12 @@ bool import_external_pack(const std::filesystem::path& source_dir,
     summary = ImportedPackSummary{};
     std::error_code ec;
     if (!std::filesystem::exists(source_dir, ec) || !std::filesystem::is_directory(source_dir, ec)) {
-        err = "source pack directory does not exist: " + source_dir.string();
+        err = "source pack directory does not exist: " + path_to_utf8(source_dir);
         return false;
     }
 
     const std::string raw_name =
-        target_pack_name.empty() ? source_dir.filename().string() : target_pack_name;
+        target_pack_name.empty() ? path_to_utf8(source_dir.filename()) : target_pack_name;
     const std::string final_name = sanitize_pack_name(raw_name);
     const std::filesystem::path dest_dir = dest_packs_dir / final_name;
     std::filesystem::create_directories(dest_dir, ec);

@@ -1,8 +1,9 @@
-#include "platform/macos/macos_audio_decoder.hpp"
 #include "typewriter/audio/pack_importer.hpp"
 #include "typewriter/core/config.hpp"
 #include "typewriter/core/json.hpp"
+#include "typewriter/core/path_utils.hpp"
 #include "typewriter/ipc/control_protocol.hpp"
+#include "typewriter/platform/i_audio_decoder.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -10,6 +11,17 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 namespace {
 
@@ -120,7 +132,8 @@ void print_human_status(const typewriter::JsonValue& resp) {
               << " next_pack=" << str_field("next_pack_hotkey") << "\n"
               << "  permissions:  CG=" << (bool_field(perms, "cg_listen_access") ? "granted" : "missing")
               << " HID=" << (bool_field(perms, "hid_listen_access") ? "granted" : "missing")
-              << " SecureInput=" << (bool_field(&resp, "secure_input") ? "ACTIVE" : "inactive") << "\n"
+              << " SecureInput=" << (bool_field(&resp, "secure_input") ? "ACTIVE" : "inactive")
+              << (bool_field(&resp, "elevated_window") ? " Elevated=BLOCKED" : "") << "\n"
               << "  stats:        events=" << static_cast<uint64_t>(num_field(stats, "events_received"))
               << " deduped=" << static_cast<uint64_t>(num_field(stats, "events_deduped"))
               << " triggers=" << static_cast<uint64_t>(num_field(stats, "triggers_emitted"))
@@ -134,7 +147,7 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
         std::cerr << "Usage: typewriterctl import-pack <source-dir> [--name <pack>] [--packs-dir <dir>]\n";
         return 2;
     }
-    const std::filesystem::path src_dir(pos[1]);
+    const std::filesystem::path src_dir = typewriter::path_from_utf8(pos[1]);
     std::string target_name;
     std::filesystem::path dest_packs_dir = typewriter::default_packs_dir();
 
@@ -142,7 +155,7 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
         if (pos[i] == "--name" && i + 1 < pos.size()) {
             target_name = std::string(pos[++i]);
         } else if (pos[i] == "--packs-dir" && i + 1 < pos.size()) {
-            dest_packs_dir = std::filesystem::path(pos[++i]);
+            dest_packs_dir = typewriter::path_from_utf8(pos[++i]);
         } else {
             std::cerr << "Unknown option for import-pack: " << pos[i] << '\n';
             return 2;
@@ -159,7 +172,7 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
            double sr,
            typewriter::SampleBuffer& out,
            std::string& dec_err) {
-            return typewriter::macos::decode_audio_file_macos(p, sr, out, dec_err);
+            return typewriter::decode_platform_audio_file(p, sr, out, dec_err);
         },
         summary,
         err);
@@ -171,7 +184,7 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
             out.emplace("pack", summary.pack_name);
             out.emplace("format", summary.format);
             out.emplace("samples_written", static_cast<uint64_t>(summary.samples_written));
-            out.emplace("dest_dir", (dest_packs_dir / summary.pack_name).string());
+            out.emplace("dest_dir", typewriter::path_to_utf8(dest_packs_dir / summary.pack_name));
         } else {
             out.emplace("error", err);
         }
@@ -185,7 +198,7 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
     }
     std::cout << "Imported pack '" << summary.pack_name << "' (" << summary.format
               << ", " << summary.samples_written << " samples) -> "
-              << (dest_packs_dir / summary.pack_name).string() << '\n'
+              << typewriter::path_to_utf8(dest_packs_dir / summary.pack_name) << '\n'
               << "Activate with: typewriterctl pack " << summary.pack_name << '\n';
     return 0;
 }
@@ -193,12 +206,37 @@ int handle_import_pack(const std::vector<std::string_view>& pos, bool json_outpu
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    std::vector<std::string> utf8_args;
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    int wargc = 0;
+    LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
+    if (wargv) {
+        utf8_args.reserve(static_cast<size_t>(wargc));
+        for (int i = 0; i < wargc; ++i) {
+            const int needed = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, nullptr, 0, nullptr, nullptr);
+            std::string s(needed > 1 ? static_cast<size_t>(needed - 1) : 0u, '\0');
+            if (needed > 1) {
+                WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, s.data(), needed, nullptr, nullptr);
+            }
+            utf8_args.push_back(std::move(s));
+        }
+        LocalFree(wargv);
+    } else
+#endif
+    {
+        utf8_args.reserve(static_cast<size_t>(argc));
+        for (int i = 0; i < argc; ++i) {
+            utf8_args.emplace_back(argv[i]);
+        }
+    }
+
     std::filesystem::path socket_path = typewriter::ipc::default_socket_path();
     bool json_output = false;
     std::vector<std::string_view> pos;
 
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg(argv[i]);
+    for (size_t i = 1; i < utf8_args.size(); ++i) {
+        const std::string_view arg(utf8_args[i]);
         if (pos.empty() && arg == "--version") {
             std::cout << "typewriterctl " << TYPEWRITERD_VERSION << '\n';
             return 0;
@@ -212,11 +250,11 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (pos.empty() && arg == "--socket") {
-            if (i + 1 >= argc) {
+            if (i + 1 >= utf8_args.size()) {
                 std::cerr << "Error: --socket requires a path\n";
                 return 2;
             }
-            socket_path = argv[++i];
+            socket_path = typewriter::path_from_utf8(utf8_args[++i]);
             continue;
         }
         pos.push_back(arg);

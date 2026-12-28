@@ -1,26 +1,24 @@
 #pragma once
 
+#include "typewriter/platform/i_config_watcher.hpp"
+
 #include <filesystem>
-#include <functional>
 #include <memory>
 
 namespace typewriter::macos {
 
-class MacOSConfigWatcher {
+class MacOSConfigWatcher final : public IConfigWatcher {
 public:
-    using ChangeCallback = std::function<void()>;
-
     MacOSConfigWatcher();
-    ~MacOSConfigWatcher();
+    ~MacOSConfigWatcher() override;
 
     MacOSConfigWatcher(const MacOSConfigWatcher&) = delete;
     MacOSConfigWatcher& operator=(const MacOSConfigWatcher&) = delete;
 
-    void start(const std::filesystem::path& config_path, ChangeCallback on_changed);
-    void stop();
+    void start(const std::filesystem::path& config_path, ChangeCallback on_changed) override;
+    void stop() override;
 
-    // Suppress reloads caused by the daemon's own config writes for a brief window.
-    void suppress_next_change();
+    void suppress_next_change() override;
 
 private:
     struct Impl;

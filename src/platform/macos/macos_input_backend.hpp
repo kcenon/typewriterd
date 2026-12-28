@@ -24,14 +24,14 @@ public:
     void inject_synthetic(const KeyEvent& ev) override;
     void recover_after_wake() override;
 
-    void set_toggle_hotkey_enabled(bool enabled) noexcept;
-    void set_toggle_hotkey_spec(bool enabled, const HotkeySpec& spec) noexcept;
-    void set_toggle_hotkey_callback(HotkeyCallback cb);
+    void set_toggle_hotkey_enabled(bool enabled) noexcept override;
+    void set_toggle_hotkey_spec(bool enabled, const HotkeySpec& spec) noexcept override;
+    void set_toggle_hotkey_callback(HotkeyCallback cb) override;
 
-    void set_next_pack_hotkey_spec(const HotkeySpec& spec) noexcept;
-    void set_next_pack_hotkey_callback(HotkeyCallback cb);
+    void set_next_pack_hotkey_spec(const HotkeySpec& spec) noexcept override;
+    void set_next_pack_hotkey_callback(HotkeyCallback cb) override;
 
-    void set_permissions_changed_callback(PermissionsChangedCallback cb);
+    void set_permissions_changed_callback(PermissionsChangedCallback cb) override;
 
     [[nodiscard]] PermissionStatus check_permissions() const override;
     [[nodiscard]] bool is_secure_input_active() const noexcept override;

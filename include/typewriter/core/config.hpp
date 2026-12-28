@@ -11,6 +11,14 @@
 
 namespace typewriter {
 
+[[nodiscard]] constexpr std::string_view default_toggle_hotkey() noexcept {
+#ifdef _WIN32
+    return "ctrl+opt+shift+m";
+#else
+    return "ctrl+opt+cmd+m";
+#endif
+}
+
 struct DeviceAudioProfile {
     float volume = 0.80f;
     float room_resonance = 0.15f;
@@ -42,7 +50,7 @@ struct Config {
     bool mute_on_builtin_speaker = false;
     bool mute_on_mic_active = false;
     bool toggle_hotkey_enabled = true;
-    std::string toggle_hotkey = "ctrl+opt+cmd+m";
+    std::string toggle_hotkey = std::string(default_toggle_hotkey());
     std::string next_pack_hotkey;
     bool remember_device_profiles = true;
     bool show_session_stats = true;

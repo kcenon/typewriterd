@@ -1,31 +1,30 @@
 #pragma once
 
-#include <functional>
+#include "typewriter/platform/i_context_monitor.hpp"
+
 #include <memory>
 #include <string>
 
 namespace typewriter::macos {
 
-class MacOSContextMonitor {
+class MacOSContextMonitor final : public IContextMonitor {
 public:
-    using AppChangedCallback = std::function<void(const std::string& bundle_id)>;
-    using MicChangedCallback = std::function<void(bool mic_active)>;
-    using MediaChangedCallback = std::function<void(bool media_active)>;
-
     MacOSContextMonitor();
-    ~MacOSContextMonitor();
+    ~MacOSContextMonitor() override;
 
     MacOSContextMonitor(const MacOSContextMonitor&) = delete;
     MacOSContextMonitor& operator=(const MacOSContextMonitor&) = delete;
 
     void start(AppChangedCallback on_app_changed,
                MicChangedCallback on_mic_changed,
-               MediaChangedCallback on_media_changed = {});
-    void stop();
+               MediaChangedCallback on_media_changed = {},
+               ElevatedChangedCallback on_elevated_changed = {}) override;
+    void stop() override;
 
     [[nodiscard]] std::string active_bundle_id() const;
-    [[nodiscard]] bool is_mic_active() const noexcept;
-    [[nodiscard]] bool is_media_active() const noexcept;
+    [[nodiscard]] std::string active_app_id() const override { return active_bundle_id(); }
+    [[nodiscard]] bool is_mic_active() const noexcept override;
+    [[nodiscard]] bool is_media_active() const noexcept override;
 
 private:
     struct Impl;

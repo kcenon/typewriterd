@@ -188,6 +188,8 @@ NSString* state_label_for_snapshot(const typewriter::macos::StatusBarSnapshot& s
             return typewriter::macos::l10n("state.app_rule");
         case AutoMuteReason::SecureInput:
             return typewriter::macos::l10n("state.secure_input");
+        case AutoMuteReason::ElevatedWindow:
+            return typewriter::macos::l10n("state.elevated_window");
         case AutoMuteReason::None:
             break;
     }

@@ -32,4 +32,7 @@ struct HotkeySpec {
 // Returns compact UI label representation, e.g. "Ctrl+Opt+Cmd+M", or "None".
 [[nodiscard]] std::string format_hotkey_display(const HotkeySpec& spec);
 
+// Returns platform-native UI label ("Ctrl+Alt+Win+M" on Windows, "Ctrl+Opt+Cmd+M" on macOS).
+[[nodiscard]] std::string format_hotkey_platform_display(const HotkeySpec& spec);
+
 }  // namespace typewriter

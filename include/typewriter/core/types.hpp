@@ -47,6 +47,7 @@ enum class KeyAction : uint8_t {
 enum class InputSource : uint8_t {
     CGEventTap = 0,
     IOHIDManager,
+    RawInput,
     Synthetic
 };
 
@@ -59,6 +60,7 @@ enum class MarginBellMode : uint8_t {
 enum class AutoMuteReason : uint8_t {
     None = 0,
     SecureInput,
+    ElevatedWindow,
     BuiltinSpeaker,
     MicActive,
     AppRule
@@ -188,6 +190,7 @@ struct DaemonStats {
     switch (source) {
         case InputSource::CGEventTap: return "cg_event_tap";
         case InputSource::IOHIDManager: return "iohid_manager";
+        case InputSource::RawInput: return "raw_input";
         case InputSource::Synthetic: return "synthetic";
     }
     return "unknown";
@@ -206,6 +209,7 @@ struct DaemonStats {
     switch (reason) {
         case AutoMuteReason::None: return "none";
         case AutoMuteReason::SecureInput: return "secure_input";
+        case AutoMuteReason::ElevatedWindow: return "elevated_window";
         case AutoMuteReason::BuiltinSpeaker: return "builtin_speaker";
         case AutoMuteReason::MicActive: return "mic_active";
         case AutoMuteReason::AppRule: return "app_rule";
