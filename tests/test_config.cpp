@@ -1,6 +1,7 @@
 #include "test_framework.hpp"
 #include "typewriter/core/config.hpp"
 #include "typewriter/core/json.hpp"
+#include "typewriter/core/path_utils.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -124,5 +125,35 @@ TEST_CASE("Config save load and clamping") {
     REQUIRE(match == "topre");
     REQUIRE(!typewriter::evaluate_app_rule(loaded.app_rules, "org.mozilla.firefox", match));
 
+    // Case-insensitive match fallback for Windows executable names
+    loaded.app_rules["Code.exe"] = "topre";
+    loaded.app_rules["WindowsTerm*"] = "buckling";
+    REQUIRE(typewriter::evaluate_app_rule(loaded.app_rules, "code.exe", match));
+    REQUIRE(match == "topre");
+    REQUIRE(typewriter::evaluate_app_rule(loaded.app_rules, "windowsterminal.exe", match));
+    REQUIRE(match == "buckling");
+
     std::filesystem::remove(cfg_path, ec);
+}
+
+TEST_CASE("Config handles UTF-8 non-ASCII paths safely across code pages") {
+    const std::filesystem::path unicode_dir =
+        typewriter::path_from_utf8(TYPEWRITERD_TEST_BUILD_DIR) /
+        typewriter::path_from_utf8("\uD55C\uAE00_cfg_test");
+    const std::filesystem::path cfg_path = unicode_dir / "config.json";
+    std::error_code ec;
+    std::filesystem::remove_all(unicode_dir, ec);
+
+    typewriter::Config cfg;
+    cfg.packs_dir = typewriter::path_to_utf8(unicode_dir / typewriter::path_from_utf8("\uD329"));
+    cfg.pack_name = "topre";
+
+    std::string err;
+    REQUIRE(typewriter::save_config_file(cfg_path, cfg, err));
+    typewriter::Config loaded;
+    REQUIRE(typewriter::load_config_file(cfg_path, loaded, err));
+    REQUIRE(loaded.pack_name == "topre");
+    REQUIRE(loaded.packs_dir == cfg.packs_dir);
+
+    std::filesystem::remove_all(unicode_dir, ec);
 }
