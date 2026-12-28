@@ -2,23 +2,25 @@
 
 # typewriterd
 
-Low-latency, privacy-preserving macOS background typewriter sound daemon written in C++20 and Objective-C++ with CMake.
+Low-latency, privacy-preserving background typewriter sound daemon for **macOS 13+** and **Windows 10/11 (x64)** written in C++20 with CMake.
 
 [Releases](https://github.com/kcenon/typewriterd/releases) | [Installation Guide](docs/installation.md) | [Architecture](docs/architecture.md) | [Sound Packs & Config](docs/sound-packs.md) | [Porting Guide](docs/porting-guide.md) | [v0.3.0 Roadmap](docs/improvement-plan-v0.3.md)
 
 ## Features
 
-- **System-wide input observation & zero-restart TCC recovery**: Captures keystrokes across all macOS applications using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`. If Input Monitoring permission is initially missing, the daemon polls every 2 seconds and attaches listeners automatically as soon as granted without requiring a restart.
-- **Smart Auto-Mute & context awareness**: Optional automatic mute when output falls back to internal MacBook speakers (`mute_on_builtin_speaker`), when any microphone input stream becomes active (`mute_on_mic_active`), or per-application using privacy-preserving bundle ID matching (`app_rules`), plus configurable global **Toggle Mute** (`Ctrl+Opt+Cmd+M` by default) and **Next Sound Pack** hotkeys. External physical keyboards are never auto-muted and continue playing normally.
+- **System-wide input observation & zero-restart permission recovery**:
+  - **macOS**: Captures keystrokes passively using a hybrid `CGEventTap` (`.listenOnly`) + `IOHIDManager` pipeline on a single high-priority `CFRunLoop`, polling every 2 seconds to attach listeners automatically once Input Monitoring is granted.
+  - **Windows**: Captures physical scancodes passively via `RawInput` (`RIDEV_INPUTSINK` on `HWND_MESSAGE`) with explicit key-hold repeat tracking, PS/2 extended key (`E0`/`E1`) separation, Korean `VK_HANGUL`/`VK_HANJA` coverage, and Win32 `RegisterHotKey` global hotkeys (zero low-level keyboard hooks).
+- **Smart Auto-Mute & context awareness**: Optional automatic mute when output falls back to internal speakers (`mute_on_builtin_speaker`), when any microphone input stream becomes active (`mute_on_mic_active`), or per-application using privacy-preserving bundle ID (macOS) or executable/AUMID (Windows) matching (`app_rules`), plus configurable global **Toggle Mute** (`Ctrl+Opt+Cmd+M` on macOS, `Ctrl+Alt+Shift+M` on Windows) and **Next Sound Pack** hotkeys. External physical keyboards are never auto-muted and continue playing normally.
 - **Full special-key & repeat coverage**:
   - Standard typing keys, Space, Return/Numpad Enter, Backspace, Forward Delete, Tab, Escape, Arrow/Navigation keys, F1-F20.
   - Left/Right Shift, Control, Option, Command (accurate bitmask state tracking when multiple modifiers are held simultaneously).
   - Caps Lock (including Korean/English input-switching short taps), Fn/Globe (`AppleVendorTopCase` / Consumer `0x029D`), Media Volume/Playback/Brightness (`NX_SYSDEFINED` + Consumer HID).
   - Rapid multi-key rollover (64-voice polyphonic mixer with soft limiting, de-clicked voice stealing, cadence `velocity_dynamics`, non-repeating sample shuffle, global `pitch_semitones` (`-6..+6` st) & 1.4 kHz `tone_tilt` warmth/brightness EQ, RT-safe stereo `room_resonance`, and toggleable ~140 Hz `low_cut_enabled` desk-rumble HPF).
 - **Per-device audio profiles, favorites & sound packs**: Defaults to `"buckling"` (recorded IBM Model M WAV pack with automatic `buckling-dsp` fallback), alongside 15 zero-dependency MIT built-in physical synthesizers organized by switch category (`Buckling & Clicky`, `Typewriter`, `Tactile`, `Linear`, `Topre`) plus `*` `favorite_packs` pinning and cycling, outlier-resilient loudness normalization (`normalize_packs`), Mechvibes v1/v2 & Bucklespring `typewriterctl import-pack` (plus optional `ffmpeg` `.ogg` fallback), and `remember_device_profiles` storing per-device `pack_name`, `pitch_semitones`, `tone_tilt`, `volume`, and `low_cut_enabled` keyed by CoreAudio HAL device UID.
-- **Media-aware auto-boost & CoreAudio coexistence**: Detects active third-party media playback (Apple Music, Spotify, browsers, etc.) via CoreAudio Process Object listeners without extra permissions, automatically applying `media_boost_enabled` (`+12 dB` default via `media_boost_db`) and a ~2.8 kHz click presence boost while music plays and smoothing back down when idle. Never clobbers active audio device buffer sizes, handles HAL stream/buffer/service-restart/hog-mode events, and retries `DefaultOutput` initialization automatically.
-- **3-tab Native Preferences UI, EN/KO Menu Bar & 1-click Rules**: Includes `AppIcon.icns`, continuous inline volume slider, categorized `Sound Pack` submenu with Favorites toggle, 1-click **Mute Active App** / **Use Current Pack for Active App** toggles under Smart Auto-Mute, 6-keystroke **Typing Rhythm Preview**, GUI **Import Pack...** folder picker, Pitch/Tone sliders inside the 3-tab AppKit Preferences window (`Cmd+,`), interactive Hotkey Recorder, `SMAppService` Launch at Login, automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
-- **Auto-Idle CoreAudio lifecycle**: Uses `kAudioUnitSubType_DefaultOutput` with HAL hot-swap listeners (speakers, headphones, USB DAC, AirPods) and suspends audio hardware automatically after idle timeout so idle CPU stays near zero.
+- **Media-aware auto-boost & audio coexistence**: Detects active third-party media playback (Apple Music, Spotify, browsers, etc.) via CoreAudio Process Object listeners (macOS) or WASAPI `IAudioSessionManager2` + `IAudioMeterInformation` peak verification (Windows) without extra permissions, automatically applying `media_boost_enabled` (`+12 dB` default via `media_boost_db`) and a ~2.8 kHz click presence boost while music plays and smoothing back down when idle. Handles exclusive/hog mode lockouts, device hot-swaps, and automatic retries cleanly.
+- **3-tab Native Preferences UI, EN/KO Tray/Menu Bar & 1-click Rules**: Native macOS AppKit menu bar + Preferences window and native Windows Common Controls v6 system tray (with volume slider flyout) + DPI-aware 3-tab Preferences window, categorized `Sound Pack` submenu with Favorites toggle, 1-click **Mute Active App** / **Use Current Pack for Active App**, 6-keystroke **Typing Rhythm Preview**, GUI **Import Pack...** folder picker, Pitch/Tone sliders, interactive Hotkey Recorder, Launch at Login (`SMAppService` on macOS / `HKCU\...\Run` on Windows), automatic English/Korean localization, explicit-click update check, and automatic `config.json` hot-reload. Memory-only `SessionStats` (`typewriterctl stats`) track keystrokes and rolling 60s WPM without writing keystrokes to disk.
+- **Auto-Idle low-latency audio lifecycle**: Uses CoreAudio `kAudioUnitSubType_DefaultOutput` (macOS) or WASAPI `IAudioClient3` event-driven Shared Mode with MMCSS `"Pro Audio"` (Windows), suspending audio hardware automatically after idle timeout so idle CPU stays near zero.
 - **Privacy by design**: Inspects only hardware key codes, action types (`down`/`up`/`repeat`), and frontmost application bundle identifiers. Never calls character/Unicode translation APIs, never logs keystrokes, and never seizes HID devices.
 
 ## Quick Setup & Menu Bar Guide
@@ -43,6 +45,8 @@ Keystrokes are captured passively on a single `QOS_CLASS_USER_INTERACTIVE` runlo
 
 ## Build & Test
 
+### macOS
+
 Requires macOS 13+ with Xcode Command Line Tools (`clang++`), `cmake`, and `ninja`.
 
 ```bash
@@ -61,6 +65,33 @@ cmake --preset macos-release
 cmake --build --preset macos-release
 ./scripts/sign-bundle.sh build/macos-release/TypewriterDaemon.app
 ```
+
+### Windows (10 / 11 x64)
+
+Requires Visual Studio 2022 (MSVC C++20 + Windows 10/11 SDK) and CMake 3.25+.
+
+```powershell
+# Debug build and unit tests
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+ctest --preset windows-debug --output-on-failure
+
+# Release build and unit tests
+cmake --preset windows-release
+cmake --build --preset windows-release
+ctest --preset windows-release --output-on-failure
+
+# Package distributable Windows Setup EXE, portable ZIP, WinGet manifest, and checksums
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1
+```
+
+This creates the following Windows artifacts under `dist/`:
+- `TypewriterDaemon-<version>-windows-x64-setup.exe` (self-contained per-user installer with Start Menu shortcuts, Add/Remove Programs registration, `PATH` setup, and `--silent` / `--uninstall` switches)
+- `TypewriterDaemon-<version>-windows-x64.zip` (portable archive containing `typewriterd.exe`, `typewriterctl.exe`, and bundled packs)
+- `kcenon.TypewriterDaemon.yaml` (WinGet manifest synced with release SHA-256)
+- `SHA256SUMS-windows.txt`
+
+Pass `-DspOnly` to `scripts/package-windows.ps1` for a pure-MIT build without external GPL-2.0 WAV samples.
 
 ## Building Distributable Packages (`.dmg` / `.pkg` / `.zip`)
 
@@ -231,9 +262,10 @@ After installing, grant **Input Monitoring** to `~/Applications/TypewriterDaemon
 launchctl kickstart -k "gui/$(id -u)/com.kcenon.typewriterd"
 ```
 
-## macOS Secure Event Input Limitation
+## Platform Security Boundaries (Secure Input & Windows UIPI)
 
-When macOS **Secure Event Input** (`EnableSecureEventInput`) is active (for example in password fields, Touch ID prompts, `sudo` prompts, or Terminal's *Secure Keyboard Entry*), the operating system blocks all third-party `CGEventTap` and `IOHIDManager` keyboard callbacks by design. `typewriterd` automatically resets modifier state while Secure Input is active, reports `secure_input: true` in `typewriterctl status`, and resumes sound feedback immediately when normal input focus returns.
+- **macOS Secure Event Input**: When macOS **Secure Event Input** (`EnableSecureEventInput`) is active (password fields, Touch ID prompts, `sudo` prompts, or Terminal's *Secure Keyboard Entry*), macOS blocks third-party `CGEventTap` and `IOHIDManager` callbacks by design. `typewriterd` automatically resets modifier state, reports `secure_input: true`, and resumes immediately when normal focus returns.
+- **Windows Secure Desktop & UIPI**: On Windows, UAC prompts and the Lock Screen run on an isolated Secure Desktop (`secure_input: true`). Additionally, Windows User Interface Privilege Isolation (UIPI) prevents standard-privilege processes from receiving `RawInput` while an elevated (Administrator) window has focus; `typewriterd` detects this automatically, reports `auto_mute_reason: "elevated_window"` in `typewriterctl status` and the tray menu, and resumes immediately when returning to normal applications. Because Windows does not expose a global OS flag for regular in-app password inputs, add password managers (e.g. `1Password.exe`, `Bitwarden.exe`, `KeePass.exe`) to `app_rules` if desired.
 
 ## License
 

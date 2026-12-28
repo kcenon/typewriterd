@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 jobs:
-  package-and-release:
+  package-macos:
     runs-on: macos-15
 
     steps:
@@ -48,6 +48,63 @@ jobs:
           ruby -c packaging/homebrew/typewriterdaemon.rb
           cp packaging/homebrew/typewriterdaemon.rb dist/typewriterdaemon.rb
 
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/*.dmg
+            dist/*.pkg
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/typewriterdaemon.rb
+
+  package-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build, test, and package Windows x64 Setup EXE and ZIP
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -Output dist
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS-windows.txt
+            dist/kcenon.TypewriterDaemon.yaml
+
+  publish-release:
+    needs: [package-macos, package-windows]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets
+
+      - name: Merge SHA256SUMS.txt
+        run: |
+          cat release-assets/SHA256SUMS.txt release-assets/SHA256SUMS-windows.txt > release-assets/SHA256SUMS.combined.txt
+          mv release-assets/SHA256SUMS.combined.txt release-assets/SHA256SUMS.txt
+          rm -f release-assets/SHA256SUMS-windows.txt
+          cat release-assets/SHA256SUMS.txt
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,11 +113,21 @@ jobs:
           TAG_NAME="${INPUT_TAG:-${GITHUB_REF_NAME}}"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" \
-              dist/*.dmg dist/*.pkg dist/*.zip dist/SHA256SUMS.txt \
+              release-assets/*.dmg \
+              release-assets/*.pkg \
+              release-assets/*.exe \
+              release-assets/*.zip \
+              release-assets/kcenon.TypewriterDaemon.yaml \
+              release-assets/SHA256SUMS.txt \
               --clobber
           else
             gh release create "$TAG_NAME" \
-              dist/*.dmg dist/*.pkg dist/*.zip dist/SHA256SUMS.txt \
+              release-assets/*.dmg \
+              release-assets/*.pkg \
+              release-assets/*.exe \
+              release-assets/*.zip \
+              release-assets/kcenon.TypewriterDaemon.yaml \
+              release-assets/SHA256SUMS.txt \
               --title "TypewriterDaemon ${TAG_NAME}" \
               --generate-notes
           fi
@@ -77,7 +144,7 @@ jobs:
           trap 'rm -rf "$WORK_DIR"' EXIT
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/kcenon/homebrew-tap.git" "$WORK_DIR/tap"
           mkdir -p "$WORK_DIR/tap/Casks"
-          cp dist/typewriterdaemon.rb "$WORK_DIR/tap/Casks/typewriterdaemon.rb"
+          cp release-assets/typewriterdaemon.rb "$WORK_DIR/tap/Casks/typewriterdaemon.rb"
           cd "$WORK_DIR/tap"
           if ! git diff --quiet -- Casks/typewriterdaemon.rb || [[ -n "$(git status --porcelain Casks/typewriterdaemon.rb)" ]]; then
             git config user.name "kcenon-release-bot"

@@ -50,15 +50,18 @@ New platform ports must implement the abstract interfaces under `include/typewri
   - Watch config directory via `inotify` (`IN_CLOSE_WRITE | IN_MOVED_TO`).
   - Monitor active capture streams via PipeWire registry (`Media/Category = Capture`) and frontmost window app ID via X11 `_NET_ACTIVE_WINDOW` / `WM_CLASS` or compositor protocol.
 
-## 4. Recommended Windows Port Strategy (`RawInput` + WASAPI)
+## 4. Windows Port Architecture (`RawInput` + WASAPI) -- Implemented
 
-- **Input (`WindowsInputBackend`)**:
-  - Register a hidden message-only window (`HWND_MESSAGE`) with `RegisterRawInputDevices` (`RIDEV_INPUTSINK`) for `RIM_TYPEKEYBOARD`.
-  - Distinguish extended keys (`RI_KEY_E0` / `RI_KEY_E1`) when computing `physical_id` and track left/right modifier state consistently.
-- **Audio (`WasapiAudioBackend`)**:
-  - Use shared-mode event-driven `IAudioClient3::InitializeSharedAudioStream` (Win10+) for low-latency buffer frames, falling back to `IAudioClient` where needed.
-  - Use `IMMDevice::GetId()` for stable `AudioDeviceInfo::uid` and `PKEY_AudioEndpoint_FormFactor` (`Speakers` vs `Headphones`) plus `IMMNotificationClient` for hot-swap updates.
-  - Query `IAudioSessionManager2` capture sessions (`AudioSessionStateActive`) on capture endpoints for `mute_on_mic_active`.
-- **Context & Watcher**:
-  - `SetWinEventHook(EVENT_SYSTEM_FOREGROUND, ...)` mapped to executable basename / AppUserModelID for `app_rules`.
-  - `ReadDirectoryChangesW` on `%APPDATA%\typewriterd` for hot-reload, plus `WM_POWERBROADCAST` (`PBT_APMSUSPEND` / `PBT_APMRESUMEAUTOMATIC`) for `IPowerMonitor`.
+The Windows 10/11 (`x64`) backend under `src/platform/windows/` implements all platform contracts with full parity to macOS:
+
+- **Input (`WindowsInputBackend` + `win_keycode_map.cpp`)**:
+  - Passive `RawInput` (`RIDEV_INPUTSINK`) on a hidden `HWND_MESSAGE` window for `RIM_TYPEKEYBOARD` with explicit held-key tracking to separate `KeyAction::Down` vs `KeyAction::Repeat`, `RI_KEY_E0`/`RI_KEY_E1` scancode normalization, PS/2 `0xFF` fake-Shift filtering, Korean `VK_HANGUL`/`VK_HANJA` mapping, and `RegisterHotKey` (`MOD_NOREPEAT`) global hotkeys.
+  - Detects Secure Desktop (`OpenInputDesktop` / `WTS_SESSION_LOCK`) and resets held key state cleanly.
+- **Audio (`WindowsAudioBackend`)**:
+  - Event-driven WASAPI Shared Mode (`IAudioClient3::InitializeSharedAudioStream` with `IAudioClient::Initialize` fallback) on an MMCSS `"Pro Audio"` thread, `IMMDevice::GetId()` UID profiles, `PKEY_AudioEndpoint_FormFactor` + `IKsJackDescription` internal speaker detection, `IMMNotificationClient` hot-swaps, exclusive-mode (`hogged`) exponential backoff recovery, and `AUDCLNT_BUFFERFLAGS_SILENT` + auto-idle suspension.
+- **Context, Watcher, Power, IPC & Native UI**:
+  - `WindowsContextMonitor`: `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` with UWP `ApplicationFrameHost.exe` unwrapping, UIPI Integrity Level detection (`AutoMuteReason::ElevatedWindow`), `IAudioSessionManager2` capture mic monitoring, and `IAudioMeterInformation` peak-verified media playback detection (1200 ms release hysteresis).
+  - `WindowsConfigWatcher`: Overlapped `ReadDirectoryChangesW` on `%APPDATA%\typewriterd` with 250 ms debounce and self-write suppression.
+  - `WindowsPowerMonitor`: `PowerRegisterSuspendResumeNotification` covering S3 and Modern Standby (S0ix).
+  - IPC & Singleton: Per-user owner-DACL Named Pipes (`PIPE_REJECT_REMOTE_CLIENTS`) and `Local\TypewriterDaemon_*` Named Mutex.
+  - UI & Packaging: `Shell_NotifyIconW` DPI-aware tray menu + volume slider flyout, 3-tab Common Controls v6 Preferences window, Media Foundation + `ffmpeg` decoder, WinHTTP explicit update checker, and self-contained `TypewriterDaemon-<version>-windows-x64-setup.exe` + WinGet manifest.
